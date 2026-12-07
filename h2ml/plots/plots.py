@@ -24,6 +24,7 @@ import pandas as pd
 import scipy.stats as stats
 import seaborn as sns
 from loguru import logger
+from matplotlib.ticker import MaxNLocator
 from sklearn.metrics import auc as sklearn_auc
 from sklearn.metrics import roc_auc_score, roc_curve
 
@@ -688,7 +689,12 @@ def plot_spatial_blocks(
     )
     cb_block = fig.colorbar(sc_block, ax=ax_block, pad=0.02)
     cb_block.set_label("Block ID")
-    cb_block.set_ticks(range(n_blocks))
+    # One tick per block stays readable up to ~20 blocks; SPCV often has 100+, so thin them out
+    if n_blocks <= 20:
+        cb_block.set_ticks(range(n_blocks))
+    else:
+        ticks = np.asarray(MaxNLocator(nbins=10, integer=True).tick_values(0, n_blocks - 1))
+        cb_block.set_ticks(ticks[(ticks >= 0) & (ticks <= n_blocks - 1)].tolist())  # out-of-range ticks stretch the bar
     ax_block.set_title(f"Spatial blocks  (n={n_blocks})")
     ax_block.set_xlabel("Longitude" if lon_col == 1 else f"coords[:, {lon_col}]")
     ax_block.set_ylabel("Latitude" if lat_col == 0 else f"coords[:, {lat_col}]")
