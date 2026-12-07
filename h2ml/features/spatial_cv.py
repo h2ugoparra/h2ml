@@ -15,6 +15,7 @@ SPCVSplitter — two-stage method:
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from pathlib import Path
 from typing import Iterator, Literal, Optional
 
@@ -651,6 +652,182 @@ class SPCVSplitter:
 
 
 # ---------------------------------------------------------------------------
+# Year-grouped and space-time splitters
+# ---------------------------------------------------------------------------
+
+
+def season_years(times: np.ndarray, year_start_month: int = 1) -> np.ndarray:
+    """
+    Year label of each date, for years that start in year_start_month.
+
+    With year_start_month=7, July 2020 to June 2021 is year 2020, so a season that
+    spans the turn of the calendar year stays in one year.
+    """
+    months = np.asarray(times, dtype="datetime64[D]").astype("datetime64[M]").astype(np.int64)
+    return (months - (year_start_month - 1)) // 12 + 1970
+
+
+def _contiguous_groups(counts: np.ndarray, n_groups: int) -> np.ndarray:
+    """
+    Cut a sequence of per-year row counts into n_groups consecutive, non-empty groups
+    with row totals as even as possible. Returns the group of each year.
+    """
+    n = len(counts)
+    cum = np.cumsum(counts)
+    total = cum[-1]
+    group = np.empty(n, dtype=np.int32)
+    g = 0
+    for i in range(n):
+        group[i] = g
+        groups_left = n_groups - g - 1
+        if groups_left == 0:
+            continue
+        years_left = n - i - 1
+        target = total * (g + 1) / n_groups
+        # Close the group when adding the next year would overshoot its share by more
+        # than stopping here falls short, or when each remaining group needs every year left.
+        if years_left == groups_left or cum[i] + counts[i + 1] / 2 >= target:
+            g += 1
+    return group
+
+
+class YearGroupSplitter:
+    """
+    K-fold splitter that holds out whole years, in consecutive year groups.
+
+    The years are cut into n_splits groups of consecutive years with row counts as even
+    as possible, so a test fold never has its neighbouring years split across train and
+    test except at the group edges. year_gap also drops from training the years within
+    year_gap of the test group, which removes that edge leakage too. Folds depend only
+    on the dates, not on random_state.
+
+    Args:
+        times:            (n_samples,) dates as datetime64 or YYYY-MM-DD strings.
+        n_splits:         Number of year groups (folds); n_splits = number of years gives
+                          leave-one-year-out.
+        year_start_month: Month (1–12) a year starts in, e.g. 7 for July–June years.
+        year_gap:         Years either side of the test group left out of training.
+
+    Raises:
+        ValueError: If there are fewer distinct years than n_splits, or year_gap leaves a
+            fold with no training rows.
+    """
+
+    def __init__(
+        self,
+        times: np.ndarray,
+        n_splits: int = 5,
+        year_start_month: int = 1,
+        year_gap: int = 0,
+    ) -> None:
+        if n_splits < 2:
+            raise ValueError(f"n_splits must be >= 2, got {n_splits}")
+        if not 1 <= year_start_month <= 12:
+            raise ValueError(f"year_start_month must be in 1–12, got {year_start_month}")
+        if year_gap < 0:
+            raise ValueError(f"year_gap must be >= 0, got {year_gap}")
+        self.times = np.asarray(times)
+        self.n_splits = n_splits
+        self.year_start_month = year_start_month
+        self.year_gap = year_gap
+        self.year_ = season_years(self.times, year_start_month)
+        years, inverse, counts = np.unique(self.year_, return_inverse=True, return_counts=True)
+        if years.size < n_splits:
+            raise ValueError(
+                f"The data spans {years.size} year(s) but n_splits={n_splits} year groups were "
+                f"requested. Set n_splits to at most {years.size}."
+            )
+        self.group_id_ = _contiguous_groups(counts, n_splits)[inverse]
+        for k in range(n_splits):
+            if not self._train_mask(k).any():
+                raise ValueError(f"year_gap={year_gap} leaves year group {k} with no training rows.")
+
+    def get_n_splits(self, X=None, y=None, groups=None) -> int:
+        """Number of folds (sklearn splitter interface; X/y/groups ignored)."""
+        return self.n_splits
+
+    def _train_mask(self, k: int) -> np.ndarray:
+        """Rows outside year group k and outside year_gap years of it."""
+        test_years = self.year_[self.group_id_ == k]
+        lo, hi = test_years.min() - self.year_gap, test_years.max() + self.year_gap
+        return (self.year_ < lo) | (self.year_ > hi)
+
+    def split(
+        self,
+        X: np.ndarray,
+        y: Optional[np.ndarray] = None,
+        groups: Optional[np.ndarray] = None,
+    ) -> Iterator[tuple[np.ndarray, np.ndarray]]:
+        """Yield (train_idx, test_idx) per year group; y and groups are ignored."""
+        if len(X) != len(self.year_):
+            raise ValueError(f"X has {len(X)} rows but times has {len(self.year_)} rows.")
+        all_idx = np.arange(len(self.year_))
+        for k in range(self.n_splits):
+            yield all_idx[self._train_mask(k)], all_idx[self.group_id_ == k]
+
+    def clone_with_n_splits(self, n_splits: int, random_state: Optional[int] = None) -> "YearGroupSplitter":
+        """Return the splitter regrouped into n_splits year groups (random_state is unused)."""
+        return YearGroupSplitter(self.times, n_splits, self.year_start_month, self.year_gap)
+
+
+class SpaceTimeSplitter:
+    """
+    Leave-location-and-time-out splitter: each fold tests one spatial fold in one year group.
+
+    The test set of fold (a, b) is the rows in spatial fold a and year group b; its
+    training set leaves out every row of spatial fold a and every row of year group b
+    (plus its year_gap years). Every row is tested exactly once, but each fold trains on
+    about ((K-1)/K)² of the rows, so scores are pessimistic compared with spatial-only or
+    year-only CV. Empty (spatial fold, year group) cells are dropped, so there are at
+    most spatial.n_splits × years.n_splits folds.
+
+    Args:
+        spatial: A fitted SpatialBlockSplitter or SPCVSplitter; its block_id_ is exposed,
+                 so block-local conformal calibration keeps working.
+        years:   A YearGroupSplitter over the same rows.
+    """
+
+    def __init__(self, spatial: SpatialBlockSplitter | SPCVSplitter, years: YearGroupSplitter) -> None:
+        if len(spatial.block_id_) != len(years.year_):
+            raise ValueError(f"spatial has {len(spatial.block_id_)} rows but years has {len(years.year_)} rows.")
+        self.spatial = spatial
+        self.years = years
+        self.block_id_ = spatial.block_id_
+        space, time = spatial._fold_of_sample, years.group_id_
+        self._cells = sorted({(int(a), int(b)) for a, b in zip(space, time, strict=True)})
+        self.n_splits = len(self._cells)
+        for a, b in self._cells:
+            if not ((space != a) & years._train_mask(b)).any():
+                raise ValueError(f"Space-time fold (spatial {a}, year group {b}) has no training rows.")
+
+    def get_n_splits(self, X=None, y=None, groups=None) -> int:
+        """Number of non-empty (spatial fold, year group) cells."""
+        return self.n_splits
+
+    def split(
+        self,
+        X: np.ndarray,
+        y: Optional[np.ndarray] = None,
+        groups: Optional[np.ndarray] = None,
+    ) -> Iterator[tuple[np.ndarray, np.ndarray]]:
+        """Yield (train_idx, test_idx) per cell; y and groups are ignored."""
+        if len(X) != len(self.block_id_):
+            raise ValueError(f"X has {len(X)} rows but the splitter has {len(self.block_id_)} rows.")
+        space, time = self.spatial._fold_of_sample, self.years.group_id_
+        all_idx = np.arange(len(space))
+        for a, b in self._cells:
+            train = (space != a) & self.years._train_mask(b)
+            yield all_idx[train], all_idx[(space == a) & (time == b)]
+
+    def clone_with_n_splits(self, n_splits: int, random_state: Optional[int] = None) -> "SpaceTimeSplitter":
+        """Return a splitter with n_splits spatial folds × n_splits year groups."""
+        return SpaceTimeSplitter(
+            self.spatial.clone_with_n_splits(n_splits, random_state=random_state),
+            self.years.clone_with_n_splits(n_splits),
+        )
+
+
+# ---------------------------------------------------------------------------
 # Splitter factory — shared by the CV engine and the optimizer
 # ---------------------------------------------------------------------------
 
@@ -710,9 +887,11 @@ def build_splitter(
     X: Optional[np.ndarray] = None,
     y: Optional[np.ndarray] = None,
     spatial: Optional[SpatialCVConfig] = None,
+    times: Optional[np.ndarray] = None,
 ):
     """
-    Build the CV splitter: spatial when coords are provided, otherwise
+    Build the CV splitter: year groups when spatial.cv_groups is set (space-time when
+    spatial.space_time is also set), else spatial when coords are provided, otherwise
     stratified/standard KFold.
 
     Single construction point shared by CrossValidator and the Optuna
@@ -732,11 +911,27 @@ def build_splitter(
                       Defaults to SpatialCVConfig() when None — note this uses
                       the engine-level "block" method, not PipelineConfig's
                       "spcv" default.
+        times:        (n_samples,) dates; required when spatial.cv_groups is set.
 
     Returns:
         A scikit-learn-compatible splitter exposing split() and get_n_splits().
+
+    Raises:
+        ValueError: If cv_groups is set without times, or space_time without coords.
     """
     spatial = spatial or SpatialCVConfig()
+    if spatial.cv_groups is not None:
+        if times is None:
+            raise ValueError(f"cv_groups={spatial.cv_groups!r} requires times.")
+        years = YearGroupSplitter(times, n_splits, spatial.year_start_month, spatial.year_gap)
+        if not spatial.space_time:
+            return years
+        if coords is None:
+            raise ValueError("space_time=True requires coords.")
+        space = build_splitter(task_type, n_splits, random_state, coords=coords, X=X, y=y, spatial=_no_groups(spatial))
+        return SpaceTimeSplitter(space, years)
+    if spatial.space_time:
+        raise ValueError("space_time=True requires cv_groups.")
     if coords is not None:
         if spatial.spatial_cv_method == "spcv":
             assert X is not None and y is not None, "SPCVSplitter requires X and y."
@@ -764,3 +959,8 @@ def build_splitter(
     if TaskType(task_type) == TaskType.CLASSIFICATION:
         return StratifiedKFold(**kwargs)
     return KFold(**kwargs)
+
+
+def _no_groups(spatial: SpatialCVConfig) -> SpatialCVConfig:
+    """The spatial part of a config: cv_groups and space_time cleared."""
+    return replace(spatial, cv_groups=None, space_time=False)

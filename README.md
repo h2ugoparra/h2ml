@@ -123,7 +123,7 @@ Step 4 is skipped when the winning model has `opt_enabled=False` in the registry
 | `selection_scoring` | `"pooled"` | Regression selection in steps 1, 3 and 4: one score over all out-of-fold rows. `"fold_mean"` uses the mean of fold scores with a fold-spread penalty. Classification always uses the fold mean |
 | `mean_correction` | `None` | `"ratio"`: the final model rescales `log`/`sqrt`-family predictions so their total matches the observed out-of-fold total. CV scores and selection stay uncorrected |
 | `holdout_frac` | `0.0` | Fraction of rows set aside before step 1 and scored once on the final configuration |
-| `holdout_strategy` | `"auto"` | `"auto"` (whole spatial blocks with coords, else random), `"random"` or `"time"` (latest rows by `store.times`) |
+| `holdout_strategy` | `"auto"` | `"auto"` (`"time"` with `cv_groups`, else whole spatial blocks with coords, else random), `"random"` or `"time"` (latest rows by `store.times`; whole years with `cv_groups`) |
 | `holdout_refit` | `"dev"` | Rows the final model fits on with a holdout: `"dev"` or `"all"` |
 | `holdout_min_minority` | `None` | Drop the holdout when it would hold fewer rare-class (or non-zero) rows than this |
 | `time_bin_resolution` | `"month"` | Time bins for local conformal cells: `"month"` or `"season"` |
@@ -147,6 +147,17 @@ Set `store.coords` to an `(n_samples, 2)` array of spatial coordinates to activa
 | `pca_components` | `0.95` | Variance retained by PCA on block covariates in `spcv` stage 2 |
 | `spcv_use_target` | `True` | Include the target view in `spcv` fold assignment; holdouts and `nested_cv` outer folds never use it |
 
+### Year-grouped and space-time CV
+
+Set `store.times` and `cv_groups="year"` to hold out whole years (for models that predict future years); these take precedence over spatial blocks.
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `cv_groups` | `None` | `"year"`: each fold holds out a group of consecutive years (`n_splits` groups) |
+| `year_start_month` | `1` | Month a year starts in, e.g. `7` for July–June years |
+| `year_gap` | `0` | Years either side of a test group left out of training |
+| `space_time` | `False` | With `store.coords`: test one spatial fold in one year group, train without both (up to `n_splits²` folds) |
+
 ## Supported models
 
 **Classifiers** — LogisticRegression, GaussianNB, KNeighborsClassifier, RandomForestClassifier, GradientBoostingClassifier, HistGradientBoostingClassifier, SVC, ExtraTreesClassifier, BaggingClassifier, AdaBoostClassifier, LGBMClassifier\*, CatBoostClassifier\*, XGBClassifier\*
@@ -166,7 +177,7 @@ result.best_model_name            # winning model
 result.best_stage                 # "default" | "reduced" | "optimized"
 result.best_feature_stage         # "default" | "reduced" — feature store used by build_final_model()
 result.y_transform                # winning y-transform (regression only)
-result.cv_type                    # "spatial" | "random" — set from store.coords
+result.cv_type                    # "spatial" | "random" | "year" | "space_time" — from store.coords / cv_groups
 result.cv_warnings                # failed folds and [metric], [ranking], [selection], [transform], [holdout] flags
 result.ranking_robustness()       # paired-fold ties and per-metric ranks of the selection
 result.step1_agg_df               # per-model mean/std metrics from step 1

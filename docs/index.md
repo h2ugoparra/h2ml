@@ -36,7 +36,7 @@ The pipeline can also be run partially: `run_step1_only()` screens models, and `
 - **Optional boosting** — LightGBM, XGBoost, CatBoost registered when installed
 - **[Custom models](guides/models.md)** — your own estimators, a subset of the registry, or different search spaces
 - **SHAP feature selection** — out-of-fold SHAP avoids leaking importance scores
-- **Cross-validation** — stratified k-fold for classification and k-fold for regression, or [spatial block and AHC-based splitters](spatial_cv.md) when `store.coords` is set
+- **Cross-validation** — stratified k-fold for classification and k-fold for regression, or [spatial block and AHC-based splitters](spatial_cv.md) when `store.coords` is set, or [year-grouped and space-time folds](spatial_cv.md#year-grouped-and-space-time-cv) with `cv_groups="year"`
 - **y-transform sweep** — log, sqrt, and winsorized variants evaluated jointly
 - **Persistence** — Parquet + npy + joblib; reload a run and resume from step 3 or 4
 

@@ -52,6 +52,7 @@ def ranking_robustness(
     metric: str,
     n_folds: Optional[int] = None,
     selection_scoring: str = "fold_mean",
+    test_train_ratio: Optional[float] = None,
 ) -> pd.DataFrame:
     """
     Paired-fold and cross-metric robustness of the selection made on fold_df.
@@ -67,6 +68,9 @@ def ranking_robustness(
         metric:  Short selection metric name, e.g. "AUC" or "RMSE".
         n_folds: CV folds behind fold_df; inferred from the "Fold" column when None.
         selection_scoring: The rule the selection used, as in PipelineConfig.
+        test_train_ratio: Mean test over training fold size in the Nadeau–Bengio
+                 correction (see fold_size_ratio). None uses 1/(k-1), exact for k-fold CV
+                 that trains on every row outside the test fold.
 
     Returns:
         One row per candidate (key columns Model/Y_transform/Stage as present), sorted
@@ -106,7 +110,8 @@ def ranking_robustness(
         d = (sign * (winner_scores - s)).dropna()  # aligned on Fold
         k = len(d)
         gap = float(d.mean()) if k else np.nan
-        se = float(np.sqrt(d.var(ddof=1) * (1 / k + 1 / (k - 1)))) if k >= 2 and not is_winner else np.nan
+        ratio = test_train_ratio if test_train_ratio is not None else 1 / max(k - 1, 1)
+        se = float(np.sqrt(d.var(ddof=1) * (1 / k + ratio))) if k >= 2 and not is_winner else np.nan
         rows.append(
             {
                 **dict(zip(keys, key, strict=True)),
@@ -132,6 +137,15 @@ def ranking_robustness(
     out = agg[keys + [METRIC_COL[metric], "Is_Flat"] + rank_cols].merge(paired, on=keys)
     out = out[keys + [METRIC_COL[metric]] + list(paired.columns[len(keys) :]) + ["Is_Flat"] + rank_cols]
     return out.sort_values(f"Rank_{metric}").reset_index(drop=True)
+
+
+def fold_size_ratio(splitter, n_samples: int) -> float:
+    """
+    Mean test-fold size over mean training-fold size of a splitter's folds on n_samples
+    rows. The splitter must not need X or y to split (year-grouped and spatial do).
+    """
+    sizes = np.array([(te.size, tr.size) for tr, te in splitter.split(np.empty((n_samples, 0)))])
+    return float(sizes[:, 0].mean() / sizes[:, 1].mean())
 
 
 def flat_warnings(

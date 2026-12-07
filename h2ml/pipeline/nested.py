@@ -36,7 +36,7 @@ class NestedCVResult:
         results:           Inner PipelineResult per completed fold, with the outer test
                            fold attached as its holdout.
         failed_folds:      Outer fold ids whose inner run or scoring raised.
-        cv_type:           "spatial" when outer folds were spatial, else "random".
+        cv_type:           Outer-fold design: "space_time", "year", "spatial" or "random".
     """
 
     metric: str
@@ -137,7 +137,9 @@ def nested_cv(
     Args:
         pipeline:     Configured H2MLPipeline (models, config, metadata are reused).
         store:        Full dataset.
-        outer_splits: Number of outer folds (>= 2).
+        outer_splits: Number of outer folds (>= 2). Year groups with config.cv_groups;
+                      with config.space_time it applies per axis, giving up to
+                      outer_splits² outer folds (each a full pipeline run).
         transforms:   y-transform names swept inside each inner run (regression only).
 
     Returns:
@@ -163,8 +165,9 @@ def nested_cv(
         X=store.X,
         y=store.y,
         spatial=replace(config.spatial_cv, use_target=False),  # outer folds estimate performance: not chosen by y
+        times=store.times,
     )
-    cv_type = "spatial" if store.coords is not None else "random"
+    cv_type = pipeline._cv_type(store)
     transforms = list(transforms) if transforms is not None else None
 
     rows: list[dict] = []

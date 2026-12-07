@@ -70,6 +70,8 @@ The pipeline picks the splitter from your data, so none of the examples above se
 | Not set | Classification | Stratified k-fold (class balance kept in each fold) | `"random"` |
 | Not set | Regression | Shuffled k-fold | `"random"` |
 | Set | Either | Spatial block or SPCV | `"spatial"` |
+| Any, with `cv_groups="year"` (needs `store.times`) | Either | Consecutive year groups | `"year"` |
+| Set, with `cv_groups="year"`, `space_time=True` | Either | Spatial fold × year group | `"space_time"` |
 
 `n_splits` sets the number of folds in steps 1 and 3:
 
@@ -97,7 +99,7 @@ result = pipeline.run(store)
 print(result.cv_type)  # "spatial"
 ```
 
-See [Spatial CV](spatial_cv.md) for full parameter details.
+See [Spatial CV](spatial_cv.md) for full parameter details, and [Year-grouped and space-time CV](spatial_cv.md#year-grouped-and-space-time-cv) for models that predict future years.
 
 ## Partial runs
 

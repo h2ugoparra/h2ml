@@ -21,7 +21,7 @@ result.best_stage             # "default" | "reduced" | "optimized"
 result.best_feature_stage     # "default" | "reduced" (never "optimized")
 result.best_params            # HPO overrides on top of best_base_estimator ({} or fixed-only if step 4 skipped)
 result.y_transform            # winning y-transform (regression only, or None)
-result.cv_type                # "spatial" | "random"
+result.cv_type                # "spatial" | "random" | "year" | "space_time"
 result.spatial_cv_metric      # "euclidean" | "haversine" — forwarded from config
 result.time_bin_resolution    # "month" | "season" — forwarded from config
 result.cv_warnings            # list[str] — failed CV folds, [metric], [ranking], [selection],
@@ -39,7 +39,8 @@ result.ranking_robustness(step=1)  # models × transforms on all features
 
 One row per candidate. `Winner_Gap` is the mean per-fold difference to the winner
 (positive = winner better), paired on shared folds so fold difficulty cancels;
-`Gap_SE` is its Nadeau–Bengio corrected standard error. `Indistinguishable` marks
+`Gap_SE` is its Nadeau–Bengio corrected standard error (under `cv_groups` it uses the
+measured test/train fold-size ratio instead of `1/(k−1)`). `Indistinguishable` marks
 candidates within one SE of the winner — a heuristic tie, not a significance test.
 A negative `Winner_Gap` is always flagged: the candidate has the better fold mean, but
 the winner has the better pooled score (regression) or the fold-spread penalty counted

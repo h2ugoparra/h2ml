@@ -38,7 +38,13 @@ from h2ml.evaluation.metrics import (
     select_best,
     selection_col,
 )
-from h2ml.evaluation.ranking import KEY_COLS, flat_warnings, ranking_robustness, ranking_warnings
+from h2ml.evaluation.ranking import (
+    KEY_COLS,
+    flat_warnings,
+    fold_size_ratio,
+    ranking_robustness,
+    ranking_warnings,
+)
 from h2ml.features.selector import FeatureSelector
 from h2ml.features.spatial_cv import BlockGroupSplitter
 from h2ml.optimization.optimizer import run_study
@@ -162,6 +168,24 @@ class PipelineConfig:
                              False assigns folds from location and covariates alone, so
                              targets on the same rows and X share folds. Holdouts and
                              nested_cv outer folds never use the target. Default: True.
+        cv_groups:           "year" — each CV fold holds out whole years: the years are
+                             cut into n_splits groups of consecutive years with row counts
+                             as even as possible (n_splits = number of years gives
+                             leave-one-year-out). Takes precedence over spatial folds;
+                             requires store.times. The "auto" holdout becomes "time", cut
+                             at whole years. None — spatial or random folds. Default: None.
+        year_start_month:    Month (1–12) a year starts in for cv_groups, e.g. 7 for
+                             July–June years, so a season spanning the new year stays in one
+                             year. Default: 1.
+        year_gap:            Years either side of a test year group left out of its
+                             training rows, against leakage from neighbouring years.
+                             Default: 0.
+        space_time:          With cv_groups="year" and store.coords, each fold tests one
+                             spatial fold in one year group and trains without both
+                             (leave-location-and-time-out). Gives up to n_splits² folds,
+                             each training on about ((n_splits-1)/n_splits)² of the rows, so
+                             scores are pessimistic; n_splits=3 keeps it near the default
+                             cost. Default: False.
 
         handle_imbalance:    (Classification only) Inject class_weight="balanced" into
                              every model whose registry entry has
@@ -243,6 +267,10 @@ class PipelineConfig:
     exact_max_samples: int = 5_000
     knn_neighbors: int = 15
     spcv_use_target: bool = True
+    cv_groups: Optional[Literal["year"]] = None
+    year_start_month: int = 1
+    year_gap: int = 0
+    space_time: bool = False
     handle_imbalance: bool | Literal["auto"] = False
     prefer_reduced_on_tie: bool = False
     select_features_in_folds: bool = False
@@ -294,6 +322,14 @@ class PipelineConfig:
             raise ValueError("n_jobs must be non-zero (-1 uses all cores), got 0")
         if self.spatial_cv_method not in ("block", "spcv"):
             raise ValueError(f"spatial_cv_method must be 'block' or 'spcv', got {self.spatial_cv_method!r}")
+        if self.cv_groups not in (None, "year"):
+            raise ValueError(f"cv_groups must be None or 'year', got {self.cv_groups!r}")
+        if not 1 <= self.year_start_month <= 12:
+            raise ValueError(f"year_start_month must be in 1–12, got {self.year_start_month}")
+        if isinstance(self.year_gap, bool) or not isinstance(self.year_gap, int) or self.year_gap < 0:
+            raise ValueError(f"year_gap must be an int >= 0, got {self.year_gap!r}")
+        if self.space_time and self.cv_groups is None:
+            raise ValueError("space_time=True requires cv_groups='year'.")
         if not (isinstance(self.handle_imbalance, bool) or self.handle_imbalance == "auto"):
             raise ValueError(f"handle_imbalance must be True, False or 'auto', got {self.handle_imbalance!r}")
         if self.selection_scoring not in SELECTION_SCORINGS:
@@ -337,6 +373,10 @@ class PipelineConfig:
             exact_max_samples=self.exact_max_samples,
             knn_neighbors=self.knn_neighbors,
             use_target=self.spcv_use_target,
+            cv_groups=self.cv_groups,
+            year_start_month=self.year_start_month,
+            year_gap=self.year_gap,
+            space_time=self.space_time,
         )
 
 
@@ -384,7 +424,8 @@ class PipelineResult:
         step3_cv_result:      Raw step-3 CVResults.
         step4_cv_result:      Raw step-4 CVResult.
         y_transform:          Winning y-transform name (set when run() sweeps transforms).
-        cv_type:              "spatial" when store.coords was set, else "random".
+        cv_type:              "space_time" or "year" when config.cv_groups was set, else
+                              "spatial" when store.coords was set, else "random".
         spatial_cv_metric:    Distance metric forwarded from PipelineConfig; used by
                               build_final_model to build LocalConformalCalibration.
         time_bin_resolution:  Temporal bin resolution forwarded from PipelineConfig.
@@ -590,7 +631,20 @@ class PipelineResult:
         fold_df = self.step1_fold_df
         if step == 3:
             fold_df = pd.concat([self.step1_fold_df, self.step3_fold_df], ignore_index=True)
-        return ranking_robustness(fold_df, self.metric, selection_scoring=self.selection_scoring)
+        return ranking_robustness(
+            fold_df, self.metric, selection_scoring=self.selection_scoring, test_train_ratio=self.test_train_ratio()
+        )
+
+    def test_train_ratio(self) -> Optional[float]:
+        """
+        Mean test-fold over mean training-fold size, for the Nadeau–Bengio SE in
+        ranking_robustness. Measured only for year-grouped CV, where uneven year groups
+        and space-time's left-out rows move it away from the 1/(k-1) default; None
+        (the default) otherwise.
+        """
+        if self.cv_type not in ("year", "space_time") or self.splitter is None or self.features is None:
+            return None
+        return fold_size_ratio(self.splitter, self.features.n_samples)
 
     def build_final_model(self) -> "FinalModel":
         """
@@ -909,10 +963,6 @@ class H2MLPipeline:
         """
         assert result.features is not None, "result.features must be set before step 1."
         n_transforms = len(transform_stores) if transform_stores else 1
-        self._log(
-            f"Step 1 — {self.config.n_splits}-fold CV {len(self.models)} models × {n_transforms} transform(s) "
-            f"on all features → select best"
-        )
 
         stores = transform_stores or {"": result.features}
         all_fold_dfs: list[pd.DataFrame] = []
@@ -928,6 +978,11 @@ class H2MLPipeline:
             y=first_store.y,
             coords=first_store.coords,
             spatial=self.config.spatial_cv,
+            times=first_store.times,
+        )
+        self._log(
+            f"Step 1 — {self._n_folds(result)}-fold CV {len(self.models)} models × {n_transforms} transform(s) "
+            f"on all features → select best"
         )
 
         # Pre-compute StandardScaler fold arrays once — X is identical across all
@@ -1012,7 +1067,7 @@ class H2MLPipeline:
             result.step1_agg_df,
             metric=selection_col(self.config.metric, result.selection_scoring),
             minimize=self.config.minimize_metric,
-            n_folds=self.config.n_splits,
+            n_folds=self._n_folds(result),
             fold_df=result.step1_fold_df,
         )
         result.cv_warnings.extend(self._flat_warnings(result, result.step1_agg_df, result.step1_fold_df))
@@ -1025,7 +1080,11 @@ class H2MLPipeline:
         self._record_best_estimator(result)
         result.metric = self.config.metric
         robust_df = ranking_robustness(
-            result.step1_fold_df, self.config.metric, self.config.n_splits, result.selection_scoring
+            result.step1_fold_df,
+            self.config.metric,
+            self._n_folds(result),
+            result.selection_scoring,
+            test_train_ratio=result.test_train_ratio(),
         )
         result.cv_warnings.extend(self._check_ranking_robustness(robust_df, step=1))
 
@@ -1080,7 +1139,7 @@ class H2MLPipeline:
         assert result.selector is not None, "selector must be set before step 3."
         n_features = result.features_reduced.n_features
         self._log(
-            f"Step 3 — {self.config.n_splits}-fold CV {len(self.models)} models"
+            f"Step 3 — {self._n_folds(result)}-fold CV {len(self.models)} models"
             + (f" | transform={result.y_transform}" if result.y_transform else "")
             + f" on {n_features} reduced features → select best stage"
         )
@@ -1135,12 +1194,16 @@ class H2MLPipeline:
             all_stages_agg,
             metric=score_col,
             minimize=self.config.minimize_metric,
-            n_folds=self.config.n_splits,
+            n_folds=self._n_folds(result),
             fold_df=both_stages_fold_df,
         )
         result.cv_warnings.extend(self._flat_warnings(result, all_stages_agg, both_stages_fold_df))
         robust_df = ranking_robustness(
-            both_stages_fold_df, self.config.metric, self.config.n_splits, result.selection_scoring
+            both_stages_fold_df,
+            self.config.metric,
+            self._n_folds(result),
+            result.selection_scoring,
+            test_train_ratio=result.test_train_ratio(),
         )
         result.cv_warnings.extend(self._check_ranking_robustness(robust_df, step=3))
         best_row = best["row"]
@@ -1238,7 +1301,7 @@ class H2MLPipeline:
             y_true=y_true,
             inverse_fn=inverse_fn,
             train_target_fn=train_target_fn,
-            _splitter=result.splitter if store_for_opt.coords is not None else None,
+            _splitter=result.splitter if self._grouped_cv(store_for_opt) else None,
             estimator=best_model.estimator,
             requires_scaling=best_model.requires_scaling,
             selection_scoring=result.selection_scoring,
@@ -1458,7 +1521,22 @@ class H2MLPipeline:
             y=store.y,
             coords=store.coords,
             spatial=self.config.spatial_cv,
+            times=store.times,
         )
+
+    def _grouped_cv(self, store: PipelineData) -> bool:
+        """True when CV folds hold out groups (spatial blocks or years), not random rows."""
+        return store.coords is not None or self.config.cv_groups is not None
+
+    def _n_folds(self, result: PipelineResult) -> int:
+        """CV folds behind the step-1/3 scores: up to n_splits² under space_time."""
+        return result.splitter.get_n_splits() if result.splitter is not None else self.config.n_splits
+
+    def _cv_type(self, store: PipelineData) -> str:
+        """Label of the CV design: "space_time", "year", "spatial" or "random"."""
+        if self.config.cv_groups is not None:
+            return "space_time" if self.config.space_time else self.config.cv_groups
+        return "spatial" if store.coords is not None else "random"
 
     @staticmethod
     def _all_flat(result: PipelineResult) -> bool:
@@ -1492,9 +1570,12 @@ class H2MLPipeline:
 
         Spatial runs split each training fold along the outer splitter's blocks
         (BlockGroupSplitter), so the inner OOF SHAP folds stay spatially separated;
-        otherwise the selector's own stratified/plain KFold is used.
+        year-grouped runs split it along year groups the same way; otherwise the
+        selector's own stratified/plain KFold is used.
         """
         block_ids = getattr(result.splitter, "block_id_", None)
+        if block_ids is None:
+            block_ids = getattr(result.splitter, "group_id_", None)
         fold_sets: list[list[str]] = []
         for k, (train_idx, _) in enumerate(result.splitter.split(store.X, store.y)):
             inner = None
@@ -1565,7 +1646,7 @@ class H2MLPipeline:
         """Build a fresh PipelineResult seeded with store and CV metadata from config."""
         return PipelineResult(
             features=store,
-            cv_type="spatial" if store.coords is not None else "random",
+            cv_type=self._cv_type(store),
             spatial_cv_metric=self.config.spatial_cv_metric,
             time_bin_resolution=self.config.time_bin_resolution,
             class_weight_balanced=self._class_weight_active,
@@ -1687,6 +1768,10 @@ class H2MLPipeline:
             )
         if self.config.metric == "PoissonDev" and np.any(store.y < 0):
             raise ValueError("metric='PoissonDev' requires a non-negative target.")
+        if self.config.cv_groups is not None and store.times is None:
+            raise ValueError(f"cv_groups={self.config.cv_groups!r} requires store.times.")
+        if self.config.space_time and store.coords is None:
+            raise ValueError("space_time=True requires store.coords.")
         if len(set(store.feature_names)) < len(store.feature_names):
             from collections import Counter
 
@@ -1752,7 +1837,8 @@ class H2MLPipeline:
     def _collect_cv_warnings(self, cv_results: list[CVResult]) -> list[str]:
         """Return warning strings for any models that had failed folds."""
         return [
-            f"{r.model_name}: {len(r.failed_folds)}/{self.config.n_splits} fold(s) failed (fold IDs: {r.failed_folds})"
+            f"{r.model_name}: {len(r.failed_folds)}/{len(r.folds) + len(r.failed_folds)} fold(s) failed "
+            f"(fold IDs: {r.failed_folds})"
             for r in cv_results
             if r.failed_folds
         ]
@@ -1841,7 +1927,7 @@ class H2MLPipeline:
 
     def _flat_warnings(self, result: PipelineResult, agg_df: pd.DataFrame, fold_df: pd.DataFrame) -> list[str]:
         """[selection] warnings for the candidates behind one selection."""
-        return flat_warnings(agg_df, self.config.metric, result.selection_scoring, self.config.n_splits, fold_df)
+        return flat_warnings(agg_df, self.config.metric, result.selection_scoring, self._n_folds(result), fold_df)
 
     def _prefer_reduced_on_tie(
         self,
