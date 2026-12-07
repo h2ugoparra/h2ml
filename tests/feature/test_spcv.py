@@ -324,3 +324,34 @@ class TestSplitterPlot:
         out = tmp_path / "block_blocks.png"
         sp.plot(save_path=out)
         assert out.exists() and out.stat().st_size > 0
+
+    @pytest.mark.parametrize("n_blocks, max_ticks", [(12, 12), (142, 12)])
+    def test_block_colorbar_ticks_stay_readable(self, n_blocks, max_ticks):
+        import matplotlib
+
+        matplotlib.use("Agg")
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        import matplotlib.pyplot as plt
+
+        from h2ml.plots import plot_spatial_blocks
+
+        rng = np.random.default_rng(0)
+        block_id = np.arange(n_blocks).repeat(3)
+        splitter = SimpleNamespace(
+            coords=rng.uniform(0, 10, (block_id.size, 2)),
+            block_id_=block_id,
+            _fold_of_sample=block_id % 3,
+            n_splits=3,
+        )
+        with patch("h2ml.plots.plots._save_or_show"):
+            plot_spatial_blocks(splitter)
+        block_cbar = plt.gcf().axes[2]
+        ticks = block_cbar.get_yticks()
+        plt.close("all")
+        assert len(ticks) <= max_ticks
+        assert np.allclose(ticks, np.round(ticks))
+        assert ticks.min() >= 0 and ticks.max() <= n_blocks - 1
+        if n_blocks <= 20:
+            assert ticks.tolist() == list(range(n_blocks))
