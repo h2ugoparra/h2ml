@@ -720,3 +720,57 @@ def plot_spatial_blocks(
     ax_fold.set_aspect("equal", adjustable="datalim")
 
     _save_or_show(save_path)
+
+
+def plot_space_time_cells(
+    fold_df: pd.DataFrame,
+    title: Optional[str] = None,
+    save_path: Optional[Path] = None,
+) -> None:
+    """
+    Heatmap of space-time CV folds: one cell per spatial fold × year group, coloured by
+    the minority rows in its test set and annotated with test and training counts
+    (minority/rows). Shows at a glance which cells are too small or hold almost none of
+    the class a fold score depends on.
+
+    Args:
+        fold_df:   PipelineResult.fold_summary() of a space-time run (needs Spatial_fold,
+                   Year_group and Group_years).
+        title:     Figure title. Defaults to "Space-time CV cells".
+        save_path: Path to save figure. If None, shows the plot interactively.
+
+    Raises:
+        ValueError: If fold_df does not come from space-time CV.
+
+    Examples:
+        >>> plot_space_time_cells(result.fold_summary(), save_path="cells.png")
+    """
+    needed = {"Spatial_fold", "Year_group", "Group_years"}
+    if not needed <= set(fold_df.columns):
+        raise ValueError(f"fold_df needs {sorted(needed)} — a space-time run's fold_summary().")
+    groups = fold_df.drop_duplicates("Year_group").sort_values("Year_group")
+    grid = fold_df.pivot(index="Spatial_fold", columns="Year_group", values="Test_minority").sort_index()
+    values = grid.to_numpy(dtype=float)
+
+    fig, ax = plt.subplots(figsize=(1.8 * grid.shape[1] + 2.5, 1.1 * grid.shape[0] + 1.8))
+    im = ax.imshow(values, cmap="viridis")
+    threshold = np.nanmax(values) / 2 if np.isfinite(values).any() else 0
+    for r in fold_df.itertuples():
+        i = list(grid.index).index(r.Spatial_fold)
+        j = list(grid.columns).index(r.Year_group)
+        ax.text(
+            j,
+            i,
+            f"test {r.Test_minority}/{r.Test_rows}\ntrain {r.Train_minority}/{r.Train_rows}",
+            ha="center",
+            va="center",
+            fontsize=8,
+            color="white" if r.Test_minority < threshold else "black",
+        )
+    ax.set_xticks(range(grid.shape[1]), groups["Group_years"].tolist())
+    ax.set_yticks(range(grid.shape[0]), [str(v) for v in grid.index])
+    ax.set_xlabel("Year group (test)")
+    ax.set_ylabel("Spatial fold (test)")
+    ax.set_title(title or "Space-time CV cells — minority rows / rows")
+    fig.colorbar(im, ax=ax, label="Test minority rows")
+    _save_or_show(save_path)

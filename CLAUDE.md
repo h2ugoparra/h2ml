@@ -51,6 +51,8 @@ multi_metric (pipeline/multi_metric.py)      → pipeline per selection metric (
                                                per class weighting and steps 2–3 per step-1 winner via the split
                                                _cv_step*/_select_step*/_tune_step4 halves → MultiMetricResult
                                                (runs_df, results, save/load); models deep-copied per metric
+skill / folds (evaluation/skill.py, folds.py) → oof_skill() (Brier skill over prevalence; [skill] warning, multi_metric
+                                               runs_df columns) / fold_summary() (per-fold make-up; plot_space_time_cells)
 ranking (evaluation/ranking.py)              → ranking_robustness() / ranking_warnings(): paired-fold + cross-metric
                                                robustness of a selection; drives prefer_reduced_on_tie
 
@@ -122,10 +124,14 @@ result.summary(metric=None, ascending=False)   # combined agg DataFrame across a
 result.build_final_model()                      # refit on full training set → FinalModel
 result.save(path) / PipelineResult.load(path)  # serialise/reload
 result.ranking_robustness(step=None)            # paired-fold gaps/ties + per-metric ranks (step 3 if run, else 1)
+result.oof_skill()                              # binary clf: OOF_Brier, OOF_BSS (vs per-fold train prevalence),
+                                                # OOF_BSS_overall (vs overall prevalence; for comparing CV designs)
+result.fold_summary()                           # per fold: rows/minority rows, Single_class, spatial fold/years held out
 # cv_warnings also carries advisory [metric] (step 1) and [ranking] (steps 1 & 3) flags;
 # Is_Winner in ranking_robustness is the selection's winner before prefer_reduced_on_tie;
 # [selection] flags constant-prediction candidates, which selection excludes unless all are flat;
-# [transform] flags a log/sqrt winner whose OOF total is more than 20% from the observed total
+# [transform] flags a log/sqrt winner whose OOF total is more than 20% from the observed total;
+# [skill] flags a classifier whose OOF probabilities don't beat each fold's training prevalence (OOF_BSS <= 0)
 
 # FinalModel conformal prediction
 model.predict_interval(X, alpha)  # regression; alpha=0.10 → 90% coverage

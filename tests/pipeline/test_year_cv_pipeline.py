@@ -183,6 +183,24 @@ class TestSpaceTimeCV:
         assert isinstance(loaded.splitter, SpaceTimeSplitter)
         assert loaded.splitter.get_n_splits() == result.splitter.get_n_splits()
 
+    def test_fold_summary_and_cell_plot(self, tmp_path):
+        import matplotlib
+
+        matplotlib.use("Agg")
+        from h2ml.plots import plot_space_time_cells
+
+        with _mock_selector():
+            result = _pipeline(cv_groups="year", space_time=True).run_step1_only(_store())
+        df = result.fold_summary()
+        assert len(df) == result.splitter.get_n_splits() == 9
+        assert df["Test_rows"].sum() == result.features.n_samples
+        assert sorted(df["Group_years"].unique()) == ["2010-2012", "2013-2015", "2016-2018"]
+        out = tmp_path / "cells.png"
+        plot_space_time_cells(df, save_path=out)
+        assert out.exists() and out.stat().st_size > 0
+        with pytest.raises(ValueError, match="space-time"):
+            plot_space_time_cells(df.drop(columns="Spatial_fold"))
+
     def test_final_model_builds_with_local_conformal_and_aoa(self):
         store = _store()
         with _mock_selector():

@@ -149,7 +149,8 @@ mm = multi_metric(
 )
 
 mm.runs_df                 # per metric: Model / Stage / Feature_stage / N_features / Class_weight,
-                           # CV, CV_Std and Holdout under that metric, Step4_shared_with
+                           # CV, CV_Std and Holdout under that metric, Step4_shared_with,
+                           # OOF_Brier / OOF_BSS / OOF_BSS_overall (binary classification)
 mm.results["AUC"]          # a normal PipelineResult: build_final_model(), save(), plots
 mm.summary()               # N_distinct_selections, Top_Selection(_Fraction), N_hpo_runs
 mm.selection_counts()      # how many metrics chose each (model, transform, stage)
