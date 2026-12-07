@@ -439,12 +439,27 @@ def predict_map(
         vminmax:    Optional (vmin, vmax) for colormap clipping.
         agg_by:     Temporal aggregation level — 'month' or 'season'.
         save_path:  Path to save the plot; if None, calls plt.show().
-        mask_outside_aoa: If True, drop predictions outside the model's area of
-                    applicability before aggregating, so the map only shows cells
-                    the model can speak for. Requires model.applicability.
+        mask_outside_aoa: If True, blank out predictions for rows outside the
+                    model's area of applicability (AOA) before aggregating. A row is
+                    outside when its dissimilarity index (DI) exceeds the threshold
+                    fitted on the CV folds (Meyer & Pebesma 2021). DI is the distance
+                    to the nearest training row in feature space, standardised and
+                    weighted by importance. Rows above the threshold have feature
+                    combinations the model never learned from, so their predictions
+                    are not backed by the CV estimate. Masked rows become null and
+                    are left out of the monthly or seasonal mean, so a map cell is
+                    blank only if every row in its period is outside the AOA (or has
+                    missing features). Otherwise the cell shows the mean over the
+                    rows inside the AOA, which can lean toward the conditions the
+                    model knows. The masked count is logged. Requires
+                    model.applicability, which result.build_final_model() sets;
+                    otherwise model.area_of_applicability() raises ValueError.
+                    Default False.
 
     Raises:
         ImportError: If h2mare is unavailable (indicates a broken install).
+        ValueError:  If mask_outside_aoa is True and the model has no
+                     applicability domain.
     """
     try:
         from h2mare.storage import aggregate_by_space_time
