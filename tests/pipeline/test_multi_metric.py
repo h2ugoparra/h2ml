@@ -140,6 +140,13 @@ class TestResult:
             mm.runs_df.columns
         )
 
+    def test_oof_skill_columns(self, mm):
+        for metric in METRICS:
+            row = mm.runs_df.set_index("Metric").loc[metric]
+            expected = mm.results[metric].oof_skill()
+            for col in ("OOF_Brier", "OOF_BSS", "OOF_BSS_overall"):
+                assert row[col] == pytest.approx(expected[col])
+
     def test_holdout_scored_under_each_metric(self, mm):
         for metric in METRICS:
             row = mm.runs_df.set_index("Metric").loc[metric]
@@ -315,6 +322,7 @@ class TestRegression:
 
     def test_runs_df_and_holdout(self, reg_mm):
         assert list(reg_mm.runs_df["Metric"]) == REG_METRICS
+        assert "OOF_BSS" not in reg_mm.runs_df.columns  # classification only
         assert not reg_mm.runs_df["Class_weight"].any()
         assert set(reg_mm.runs_df["Y_transform"].dropna()) <= {"log"}
         for metric in REG_METRICS:

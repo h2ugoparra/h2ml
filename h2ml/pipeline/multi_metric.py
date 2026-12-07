@@ -87,8 +87,11 @@ class MultiMetricResult:
         metrics:           Metrics in the order they ran.
         runs_df:           One row per completed metric: Metric, Model, Y_transform, Stage,
                            Feature_stage, N_features, Class_weight, the CV score (CV, CV_Std),
-                           Holdout (when scored) — each under that row's metric — and
-                           Step4_shared_with (the metric whose tuning was reused, else None).
+                           Holdout (when scored) — each under that row's metric —,
+                           Step4_shared_with (the metric whose tuning was reused, else None)
+                           and, for binary classification, OOF_Brier, OOF_BSS and
+                           OOF_BSS_overall (PipelineResult.oof_skill: one probability
+                           check comparable across metrics).
         selected_features: Feature names each metric's final configuration used.
         results:           PipelineResult per completed metric.
         failed_metrics:    Metrics whose run raised.
@@ -337,6 +340,7 @@ def multi_metric(
         if result.holdout_df is not None:
             row["Holdout"] = float(result.holdout_df.iloc[0][METRIC_COL[metric]])
         row["Step4_shared_with"] = shared_with
+        row |= result.oof_skill() or {}
         rows.append(row)
         selected[metric] = names
         results[metric] = result

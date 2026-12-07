@@ -25,6 +25,7 @@ from h2ml.core.base import TaskType
 from h2ml.core.feature_store import PipelineData
 from h2ml.core.spatial_config import SpatialCVConfig
 from h2ml.core.step import ModelWrapper
+from h2ml.evaluation.folds import fold_summary
 from h2ml.evaluation.metrics import (
     # Metric metadata (short name → agg column, minimise direction) — used by
     # PipelineConfig.metric_col / minimize_metric.
@@ -45,6 +46,7 @@ from h2ml.evaluation.ranking import (
     ranking_robustness,
     ranking_warnings,
 )
+from h2ml.evaluation.skill import oof_skill
 from h2ml.features.selector import FeatureSelector
 from h2ml.features.spatial_cv import BlockGroupSplitter
 from h2ml.optimization.optimizer import run_study
@@ -79,6 +81,9 @@ TAIL_SSD_SHARE = 0.5
 # Relative gap between the predicted and observed OOF totals above which a log/sqrt winner
 # gets a [transform] warning.
 MAX_TOTAL_MISS = 0.20
+# Out-of-fold Brier skill (OOF_BSS) at or below which a classification winner gets a [skill]
+# warning: its probabilities are no better than predicting each fold's training prevalence.
+MIN_OOF_BSS = 0.0
 
 
 @dataclass
@@ -634,6 +639,37 @@ class PipelineResult:
         return ranking_robustness(
             fold_df, self.metric, selection_scoring=self.selection_scoring, test_train_ratio=self.test_train_ratio()
         )
+
+    def oof_skill(self) -> Optional[dict[str, float]]:
+        """
+        Pooled out-of-fold Brier score of the selected configuration and its skill over
+        prevalence-only references: OOF_Brier, OOF_BSS (over each fold's training
+        prevalence; ≤ 0 means no skill) and OOF_BSS_overall (over the overall prevalence;
+        use it to compare CV designs). See h2ml.evaluation.skill.oof_skill.
+
+        Returns:
+            The three scores; None for regression, multiclass, or before any CV has run.
+        """
+        cv = self.best_cv_result
+        if cv is None or self.features is None or self.features.y is None:
+            return None
+        return oof_skill(cv, self.features.y)
+
+    def fold_summary(self) -> pd.DataFrame:
+        """
+        One row per CV fold of the selected configuration: rows and minority rows on each
+        side, Single_class (classification), and which spatial fold and years each fold
+        holds out under spatial, year-grouped or space-time CV. See
+        h2ml.evaluation.folds.fold_summary for the columns.
+
+        Raises:
+            ValueError: Before any CV has run.
+        """
+        cv = self.best_cv_result
+        if cv is None or self.features is None or self.features.y is None:
+            raise ValueError("No CV has run on this result.")
+        task_type = TaskType.CLASSIFICATION if cv.folds[0].y_prob_test is not None else TaskType.REGRESSION
+        return fold_summary(self.splitter, cv, self.features.y, task_type)
 
     def test_train_ratio(self) -> Optional[float]:
         """
@@ -1656,9 +1692,32 @@ class H2MLPipeline:
         )
 
     def _finish(self, result: PipelineResult) -> PipelineResult:
-        """Checks that need the final configuration: its back-transformed totals, then the holdout."""
+        """Checks that need the final configuration: back-transformed totals, skill, then the holdout."""
         self._check_back_transform(result)
+        self._check_skill(result)
         return self._score_holdout(result)
+
+    def _check_skill(self, result: PipelineResult) -> None:
+        """
+        Add a [skill] warning when the selected classifier's out-of-fold probabilities do no
+        better than each fold's training prevalence (OOF_BSS ≤ MIN_OOF_BSS). Replaces any
+        earlier one, since resuming a run can change the winner.
+        """
+        result.cv_warnings = [w for w in result.cv_warnings if not w.startswith("[skill]")]
+        skill = result.oof_skill()
+        if skill is None or not skill["OOF_BSS"] <= MIN_OOF_BSS:
+            return
+        weighted = (
+            " Class weighting inflates probabilities on purpose; a model selected on Brier or LogLoss "
+            "without it gives the probability-accurate alternative."
+            if result.class_weight_balanced
+            else ""
+        )
+        result.cv_warnings.append(
+            f"[skill] {result.best_model_name}'s out-of-fold probabilities have no skill over predicting "
+            f"each fold's training prevalence (OOF_BSS = {skill['OOF_BSS']:.3f}; Brier {skill['OOF_Brier']:.4f}). "
+            f"Its probabilities and probability maps carry no more information than the prevalence.{weighted}"
+        )
 
     def _check_back_transform(self, result: PipelineResult) -> None:
         """

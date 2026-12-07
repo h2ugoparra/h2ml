@@ -178,8 +178,10 @@ result.best_stage                 # "default" | "reduced" | "optimized"
 result.best_feature_stage         # "default" | "reduced" — feature store used by build_final_model()
 result.y_transform                # winning y-transform (regression only)
 result.cv_type                    # "spatial" | "random" | "year" | "space_time" — from store.coords / cv_groups
-result.cv_warnings                # failed folds and [metric], [ranking], [selection], [transform], [holdout] flags
+result.cv_warnings                # failed folds and [metric], [ranking], [selection], [transform], [skill], [holdout] flags
 result.ranking_robustness()       # paired-fold ties and per-metric ranks of the selection
+result.oof_skill()                # classification: pooled OOF Brier and Brier skill over prevalence
+result.fold_summary()             # rows / minority rows per fold, and the space-time cell each holds out
 result.step1_agg_df               # per-model mean/std metrics from step 1
 result.features_reduced           # PipelineData after feature selection
 result.selector.importance_summary()  # SHAP importances as a DataFrame

@@ -142,6 +142,15 @@ What changes with `cv_groups`:
   calibration is skipped; `space_time` keeps it.
 - `result.cv_type` is `"year"` or `"space_time"`.
 
+Space-time cells can be very uneven: a small spatial fold crossed with a year group may
+hold a handful of rows, and a cell may hold almost none of the rare class. Check them:
+
+```python
+cells = result.fold_summary()            # Spatial_fold, Year_group, Group_years, rows/minority rows per side
+from h2ml.plots import plot_space_time_cells
+plot_space_time_cells(cells, save_path="figures/space_time_cells.png")
+```
+
 ---
 
 ## Choosing a method

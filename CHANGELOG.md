@@ -15,6 +15,13 @@ All notable changes to this project will be documented in this file.
   leave-location-and-time-out), giving up to `n_splits²` folds.
 - With `cv_groups`, `holdout_strategy="auto"` resolves to `"time"`, and a time holdout
   takes whole years. `result.cv_type` can be `"year"` or `"space_time"`.
+- `PipelineResult.oof_skill()`: pooled out-of-fold Brier score of a binary classifier and its
+  Brier skill over each fold's training prevalence (`OOF_BSS`) and over the overall
+  prevalence (`OOF_BSS_overall`, for comparing CV designs). A new `[skill]` warning flags a
+  winner with `OOF_BSS` ≤ 0, and `multi_metric`'s `runs_df` carries the three columns.
+- `PipelineResult.fold_summary()`: rows and minority rows per fold, single-class test folds,
+  and the spatial fold and years each fold holds out. `plot_space_time_cells` draws a
+  space-time run's summary as a spatial fold × year group grid.
 
 ### Changed
 
