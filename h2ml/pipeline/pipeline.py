@@ -126,6 +126,11 @@ class PipelineConfig:
                              combinations of several retained ones, which pairwise
                              correlations miss. Must be > 1 (5 or 10 are common). None
                              skips it. Default: None.
+        min_importance_share: (Step 2) After the correlation and VIF filters, drop
+                             features whose mean |SHAP| is below this share of the total
+                             over the retained features (e.g. 0.01 = 1%). Relative, so
+                             independent of the SHAP output scale; min_features still
+                             applies. Must be in (0, 1). None skips it. Default: None.
 
         n_trials:            (Step 4) Total Optuna trials budget. Each trial evaluates
                              one hyperparameter configuration using opt_n_splits-fold
@@ -257,6 +262,7 @@ class PipelineConfig:
     opt_n_splits: int = 3
     corr_threshold: float = 0.7
     max_vif: Optional[float] = None
+    min_importance_share: Optional[float] = None
     n_trials: int = 50
     random_state: int = 42
     verbose: bool = False
@@ -315,6 +321,8 @@ class PipelineConfig:
             raise ValueError(f"corr_threshold must be in (0, 1], got {self.corr_threshold}")
         if self.max_vif is not None and self.max_vif <= 1:
             raise ValueError(f"max_vif must be > 1, got {self.max_vif}")
+        if self.min_importance_share is not None and not 0 < self.min_importance_share < 1:
+            raise ValueError(f"min_importance_share must be in (0, 1), got {self.min_importance_share}")
         if self.n_trials < 1:
             raise ValueError(f"n_trials must be >= 1, got {self.n_trials}")
         if self.min_features < 1:
@@ -1596,6 +1604,7 @@ class H2MLPipeline:
             train_target_fn=get_train_target_fn(store.y_transform),
             n_jobs=self.config.n_jobs,
             max_vif=self.config.max_vif,
+            min_importance_share=self.config.min_importance_share,
             keep_all=keep_all,
             _splitter=splitter,
         )

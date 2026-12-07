@@ -127,7 +127,7 @@ ranks on by default. Read it, not `<metric>_Test_Mean`, to see why a candidate w
 result.features               # PipelineData — full feature set (dev rows only with a holdout)
 result.features_reduced       # PipelineData — after step 2 selection
 result.selector               # FeatureSelector (fitted)
-result.selector.importance_summary()   # SHAP importances as DataFrame
+result.selector.importance_summary()   # SHAP importances as DataFrame (+ removed_by: correlated / vif / low_importance)
 result.selector.selected_features_    # list[str]
 result.selector.removed_features      # list[str]
 result.features.to_frame()            # the feature matrix as a DataFrame
@@ -144,6 +144,7 @@ from h2ml.features.correlation import (
     remove_correlated_features,    # (X_df, importance, corr_threshold) → kept features, by rank
     variance_inflation_factors,    # (X_df) → VIF per column
     remove_high_vif_features,      # (X_df, features, max_vif) → kept features
+    remove_low_importance_features,  # (features, importance, min_share) → kept features
 )
 importance = result.selector.feature_importance_    # mean |SHAP| per feature, ranked
 kept = remove_correlated_features(result.features.to_frame(), importance, corr_threshold=0.8)

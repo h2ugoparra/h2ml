@@ -411,7 +411,8 @@ def shap_importance(
     """
     Horizontal bar chart of mean absolute SHAP feature importance.
 
-    Selected features are shown in blue; removed (correlated) features in grey.
+    Selected features are shown in blue; removed features are coloured by the step-2
+    filter that dropped them (correlation, VIF, or min_importance_share).
 
     Args:
         selector:   Fitted FeatureSelector.
@@ -425,7 +426,17 @@ def shap_importance(
         summary = summary.head(n_features)
 
     summary = summary.sort_values("importance")  # ascending for horizontal bar
-    colors = ["steelblue" if sel else "lightgrey" for sel in summary["selected"]]
+    if "removed_by" not in summary.columns:  # selector without recorded reasons
+        summary["removed_by"] = [None if sel else "removed" for sel in summary["selected"]]
+    categories = {
+        None: ("steelblue", "Selected"),
+        "correlated": ("lightgrey", "Removed (correlated)"),
+        "vif": ("darkgrey", "Removed (VIF)"),
+        "low_importance": ("#f2c18d", "Removed (low contribution)"),
+        "removed": ("lightgrey", "Removed"),
+    }
+    reasons = [None if sel else reason for sel, reason in zip(summary["selected"], summary["removed_by"], strict=True)]
+    colors = [categories[r][0] for r in reasons]
 
     fig_h = max(4, len(summary) * 0.35 + 1.5)
     fig, ax = plt.subplots(figsize=(9, fig_h))
@@ -438,8 +449,7 @@ def shap_importance(
     from matplotlib.patches import Patch
 
     legend_handles = [
-        Patch(color="steelblue", label="Selected"),
-        Patch(color="lightgrey", label="Removed (correlated)"),
+        Patch(color=color, label=label) for key, (color, label) in categories.items() if key in set(reasons)
     ]
     ax.legend(handles=legend_handles, loc="lower right", frameon=False)
 

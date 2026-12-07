@@ -192,3 +192,45 @@ def remove_high_vif_features(
     if dropped:
         logger.info(f"VIF filter (max_vif={max_vif}): removed {len(dropped)} multicollinear feature(s): {dropped}")
     return kept
+
+
+def remove_low_importance_features(
+    features: list[str],
+    feature_importance: pd.Series,
+    min_share: float,
+) -> list[str]:
+    """
+    Drop features contributing less than min_share of the retained features' importance.
+
+    Shares are renormalised over `features` (the set left after the correlation and VIF
+    filters), so a dropped correlated partner no longer counts toward the total. The cut
+    is a single pass — shares are not recomputed after removal, which would cascade.
+    Relative shares make the threshold independent of the SHAP output scale (log-odds,
+    probability, transformed target).
+
+    Args:
+        features:           Candidate features in descending importance order.
+        feature_importance: Mean |SHAP| per feature (must cover every candidate).
+        min_share:          Smallest acceptable share of total importance, in (0, 1).
+
+    Returns:
+        Retained features in the original order. All are kept when total importance is 0.
+
+    Raises:
+        ValueError: If min_share is not in (0, 1).
+    """
+    if not 0 < min_share < 1:
+        raise ValueError(f"min_importance_share must be in (0, 1), got {min_share}")
+    importance = feature_importance.reindex(features).abs()
+    total = float(importance.sum())
+    if total <= 0:
+        return list(features)
+    share = importance / total
+    kept = [f for f in features if share[f] >= min_share]
+    dropped = [f for f in features if f not in kept]
+    if dropped:
+        logger.info(
+            f"Importance filter (min_importance_share={min_share}): removed {len(dropped)} "
+            f"low-contribution feature(s): {dropped}"
+        )
+    return kept
