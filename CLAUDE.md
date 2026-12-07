@@ -34,6 +34,8 @@ CrossValidator (pipeline/cv.py)              → joblib.Parallel over models; sc
 FeatureSelector (features/selector.py)       → shap_importance.py + correlation.py
 SpatialBlockSplitter / SPCVSplitter          → activated when store.coords is set; built once in step 1
   (features/spatial_cv.py)
+YearGroupSplitter / SpaceTimeSplitter        → cv_groups="year" (+ space_time); space-time training sets leave rows
+  (features/spatial_cv.py)                     out, so code must use each fold's train_idx, not "rows outside the test fold"
 FinalModel (pipeline/final_model.py)         → predict/predict_proba + optional ConformalCalibration
                                                or LocalConformalCalibration (space-time block-local);
                                                area_of_applicability() via ApplicabilityDomain
@@ -106,6 +108,10 @@ result = pipeline.run_step4_only(result)    # re-run HPO only (needs above + bes
 | `exact_max_samples` | `5_000` | Sample threshold for exact vs. approximate AHC |
 | `knn_neighbors` | `15` | k for k-NN connectivity graph in approximate AHC |
 | `spcv_use_target` | `True` | Include the target view in SPCV CV fold assignment; holdouts and `nested_cv` outer folds never use it |
+| `cv_groups` | `None` | `"year"`: folds hold out `n_splits` groups of consecutive years (`YearGroupSplitter`, needs `store.times`); takes precedence over spatial folds; `"auto"` holdout → `"time"`, cut at whole years |
+| `year_start_month` | `1` | Month (1–12) a year starts in for `cv_groups` |
+| `year_gap` | `0` | Years either side of a test year group dropped from its training rows |
+| `space_time` | `False` | With `cv_groups` + coords: fold = one spatial fold × one year group, training excludes both (`SpaceTimeSplitter`); up to `n_splits²` folds, so selection uses `splitter.get_n_splits()`, not `n_splits` |
 
 ## PipelineResult
 

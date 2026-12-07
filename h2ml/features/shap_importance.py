@@ -418,7 +418,10 @@ def get_oof_shap_values(
     estimator_cls = step.estimator.__class__
     requires_scaling = getattr(step, "requires_scaling", False)
 
-    logger.info(f"Computing OOF SHAP values for {estimator_cls.__name__} ({n_splits}-fold, n_samples={n_samples})")
+    logger.info(
+        f"Computing OOF SHAP values for {estimator_cls.__name__} "
+        f"({splitter.get_n_splits()}-fold, n_samples={n_samples})"
+    )
 
     oof_shap = np.zeros((n_samples, n_features), dtype=np.float64)
     explained = np.zeros(n_samples, dtype=bool)

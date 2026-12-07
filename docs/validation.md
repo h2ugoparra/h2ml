@@ -35,6 +35,8 @@ as "no evidence of optimism" rather than as an exact correction.
   feature set.
 - **Forecasting** — `holdout_strategy="time"` holds out the latest rows by
   `store.times`, testing prediction forward in time, which spatial CV does not.
+  With `cv_groups="year"`, `"auto"` resolves to `"time"` and the cut falls on whole
+  years (the latest ones closest to `holdout_frac`).
 - **Partial runs** — every entry point sets the holdout aside; `run_step1_to_step3()`,
   `run_from_step3()` and `run_step4_only()` score it when they finish. Resuming keeps
   the original split because `result.features` already holds only the dev rows.
@@ -87,8 +89,9 @@ nested.results               # the inner PipelineResults (outer test fold attach
 
 - `Optimism_Mean` is sign-adjusted: positive always means the inner CV estimate was
   too optimistic.
-- Outer folds follow the pipeline's own rules: spatial blocks when `store.coords` is set,
-  else stratified (classification) or plain KFold. Each inner run builds its own splitter
+- Outer folds follow the pipeline's own rules: year groups (or space-time cells, with
+  `outer_splits` per axis) under `cv_groups`, else spatial blocks when `store.coords` is
+  set, else stratified (classification) or plain KFold. Each inner run builds its own splitter
   on the outer training rows, so no selection step sees the outer test rows.
 - Outer folds run one after another; `n_jobs` applies inside each run. The cost is about
   `outer_splits` × one `run()`.

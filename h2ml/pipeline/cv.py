@@ -267,9 +267,11 @@ class CrossValidator:
         X: Optional[np.ndarray] = None,
         y: Optional[np.ndarray] = None,
         spatial: Optional[SpatialCVConfig] = None,
+        times: Optional[np.ndarray] = None,
     ):
         """
-        Spatial splitter when coords provided, otherwise stratified/standard KFold.
+        Year-grouped or space-time splitter when spatial.cv_groups is set, spatial
+        splitter when coords provided, otherwise stratified/standard KFold.
 
         Args:
             task_type: Selects StratifiedKFold (classification) vs KFold (regression)
@@ -279,6 +281,7 @@ class CrossValidator:
             X, y:      Required by SPCVSplitter (passed through for AHC).
             spatial:   Spatial-CV parameters (method, metric, AHC/PCA knobs). Defaults
                        to SpatialCVConfig() when None.
+            times:     (n_samples,) dates; required when spatial.cv_groups is set.
 
         Returns:
             A scikit-learn-compatible splitter exposing split() and get_n_splits().
@@ -294,6 +297,7 @@ class CrossValidator:
             X=X,
             y=y,
             spatial=spatial,
+            times=times,
         )
 
     def _maybe_scale(

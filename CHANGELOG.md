@@ -4,6 +4,29 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Year-grouped CV: `PipelineConfig(cv_groups="year")` holds out whole years, cut into
+  `n_splits` groups of consecutive years (`YearGroupSplitter`). `year_start_month` sets
+  the month a year starts in, and `year_gap` leaves the years next to a test group out
+  of its training rows. Requires `store.times`.
+- Space-time CV: `space_time=True` (with `cv_groups` and `store.coords`) tests one spatial
+  fold in one year group and trains without both (`SpaceTimeSplitter`,
+  leave-location-and-time-out), giving up to `n_splits²` folds.
+- With `cv_groups`, `holdout_strategy="auto"` resolves to `"time"`, and a time holdout
+  takes whole years. `result.cv_type` can be `"year"` or `"space_time"`.
+
+### Changed
+
+- Selection, `[selection]` and `[ranking]` warnings use the splitter's actual fold count
+  instead of `n_splits`; failed-fold warnings count a model's own folds.
+- For year-grouped CV, `ranking_robustness()` uses the measured test/train fold-size
+  ratio in the Nadeau–Bengio SE (`fold_size_ratio`) instead of `1/(k−1)`. Other
+  designs are unchanged.
+- The area of applicability measures each training row against its fold's actual
+  training rows (`build_applicability_domain(train_rows=...)`); unchanged for splitters
+  that train on every row outside the fold.
+
 ## [0.4.2] - 2026-11-11
 
 ### Fixed

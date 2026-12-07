@@ -20,14 +20,15 @@
 | `mean_correction` | `None` | `"ratio"`: `build_final_model()` rescales the predictions of `log`/`sqrt`-family models so their total matches the observed out-of-fold total (`FinalModel.mean_ratio`, clamped to 0.1–10). CV scores, selection and `holdout_df` stay uncorrected. See [Predicted totals](guides/transforms.md#predicted-totals-and-mean_correction). |
 | `select_features_in_folds` | `False` | Step 3: re-run the step-2 selector on each fold's training rows and score reduced candidates on those per-fold sets, so the default-vs-reduced comparison is unbiased. Costs about `n_splits` extra step-2 runs. See [Selecting features inside CV folds](#selecting-features-inside-cv-folds). |
 | `holdout_frac` | `0.0` | Fraction of rows set aside before step 1 and scored once at the end. `0` disables it; range `[0, 0.5]`. See [Outer holdout](validation.md#outer-holdout). |
-| `holdout_strategy` | `"auto"` | `"auto"` — whole spatial blocks when `store.coords` is set, else random (stratified for classification). `"random"` — random even with coords. `"time"` — the latest rows by `store.times`. |
+| `holdout_strategy` | `"auto"` | `"auto"` — `"time"` with `cv_groups`, else whole spatial blocks when `store.coords` is set, else random (stratified for classification). `"random"` — random even with coords. `"time"` — the latest rows by `store.times` (whole years with `cv_groups`). |
 | `holdout_refit` | `"dev"` | Rows `build_final_model()` fits on when a holdout exists: `"dev"` (the steps' rows only) or `"all"` (dev + holdout) |
 | `holdout_min_minority` | `None` | Drop the holdout (run as with `holdout_frac=0`) when it would hold fewer rows than this of its rarest class (classification) or of non-zero rows (regression); recorded in `cv_warnings`. `None` always keeps it |
 | `random_state` | `42` | Global seed for folds, models, and Optuna |
 | `verbose` | `False` | Log step-by-step progress |
 | `time_bin_resolution` | `"month"` | Time bin granularity for compound (spatial block × time) conformal cells: `"month"` (bins 1–12) or `"season"` (0=DJF, 1=MAM, 2=JJA, 3=SON). Only used when `store.times` is provided. |
 
-Spatial CV parameters are documented in [Spatial CV](spatial_cv.md).
+Spatial CV parameters, and the year-grouped and space-time designs (`cv_groups`,
+`year_start_month`, `year_gap`, `space_time`), are documented in [Spatial CV](spatial_cv.md).
 
 ---
 

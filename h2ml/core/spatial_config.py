@@ -43,6 +43,12 @@ class SpatialCVConfig:
         knn_neighbors:     k for the k-NN connectivity graph in approximate AHC.
         use_target:        Include the target view in SPCV fold assignment. False makes
                            folds independent of y.
+        cv_groups:         "year" → hold out whole years (YearGroupSplitter, needs times);
+                           None → spatial or random folds.
+        year_start_month:  Month (1–12) a year starts in for cv_groups="year".
+        year_gap:          Years either side of a test year group left out of training.
+        space_time:        With cv_groups and coords, test one spatial fold in one year
+                           group and train without either (SpaceTimeSplitter).
     """
 
     n_blocks_per_fold: int = 5
@@ -53,3 +59,7 @@ class SpatialCVConfig:
     exact_max_samples: int = 5_000
     knn_neighbors: int = 15
     use_target: bool = True
+    cv_groups: Optional[str] = None
+    year_start_month: int = 1
+    year_gap: int = 0
+    space_time: bool = False
