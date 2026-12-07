@@ -127,7 +127,7 @@ ranks on by default. Read it, not `<metric>_Test_Mean`, to see why a candidate w
 result.features               # PipelineData — full feature set (dev rows only with a holdout)
 result.features_reduced       # PipelineData — after step 2 selection
 result.selector               # FeatureSelector (fitted)
-result.selector.importance_summary()   # SHAP importances as DataFrame
+result.selector.importance_summary()   # SHAP importances as DataFrame (+ removed_by: correlated / vif / low_importance)
 result.selector.selected_features_    # list[str]
 result.selector.removed_features      # list[str]
 result.features.to_frame()            # the feature matrix as a DataFrame

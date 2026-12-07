@@ -139,6 +139,7 @@ class FeatureSelector(BasePreprocessor):
 
         # Set after fit
         self.selected_features_: list[str] = []
+        self.removal_reasons_: dict[str, str] = {}
         self.feature_importance_: pd.Series = pd.Series(dtype=float)
         self.shap_values_: np.ndarray = np.array([])
 
@@ -164,6 +165,7 @@ class FeatureSelector(BasePreprocessor):
         if self.keep_all:
             self.feature_importance_ = pd.Series(0.0, index=store.feature_names)
             self.selected_features_ = list(store.feature_names)
+            self.removal_reasons_ = {}
             self._fitted = True
             return self
 
@@ -203,19 +205,33 @@ class FeatureSelector(BasePreprocessor):
                 random_state=self.random_state,
             )
 
-        # Remove correlated features in importance order
-        self.selected_features_ = remove_correlated_features(
-            X=store.to_frame(),
-            feature_importance=self.feature_importance_,
-            corr_threshold=self.corr_threshold,
+        # Remove correlated features in importance order, recording which filter drops each
+        self.removal_reasons_ = {}
+
+        def _apply(kept: list[str], reason: str) -> None:
+            kept_set = set(kept)
+            for f in self.selected_features_:
+                if f not in kept_set:
+                    self.removal_reasons_[f] = reason
+            self.selected_features_ = kept
+
+        self.selected_features_ = list(self.feature_importance_.index)
+        _apply(
+            remove_correlated_features(
+                X=store.to_frame(),
+                feature_importance=self.feature_importance_,
+                corr_threshold=self.corr_threshold,
+            ),
+            "correlated",
         )
         if self.max_vif is not None:
-            self.selected_features_ = remove_high_vif_features(
-                store.to_frame(), self.selected_features_, max_vif=self.max_vif
-            )
+            _apply(remove_high_vif_features(store.to_frame(), self.selected_features_, max_vif=self.max_vif), "vif")
         if self.min_importance_share is not None:
-            self.selected_features_ = remove_low_importance_features(
-                self.selected_features_, self.feature_importance_, min_share=self.min_importance_share
+            _apply(
+                remove_low_importance_features(
+                    self.selected_features_, self.feature_importance_, min_share=self.min_importance_share
+                ),
+                "low_importance",
             )
 
         # Enforce minimum — restore top SHAP-ranked features when threshold is too aggressive
@@ -229,6 +245,8 @@ class FeatureSelector(BasePreprocessor):
                     if len(selected_set) >= self.min_features:
                         break
             self.selected_features_ = [f for f in self.feature_importance_.index if f in selected_set]
+            for f in restored:
+                self.removal_reasons_.pop(f, None)
             logger.warning(
                 f"FeatureSelector: step-2 filters reduced features to "
                 f"{len(self.selected_features_) - len(restored)} — below min_features={self.min_features}. "
@@ -286,15 +304,21 @@ class FeatureSelector(BasePreprocessor):
 
     def importance_summary(self) -> pd.DataFrame:
         """
-        Returns a DataFrame of all features with their SHAP importance
-        and whether they were selected or removed.
+        Returns a DataFrame of all features with their SHAP importance, whether they
+        were selected, and which step-2 filter removed them (`removed_by`):
+        "correlated", "vif" or "low_importance"; missing for selected features. Selectors
+        fitted before reasons were recorded report "removed".
         """
         self._check_fitted()
+        reasons = getattr(self, "removal_reasons_", {})  # absent on older pickled selectors
+        selected = set(self.selected_features_)
+        features = self.feature_importance_.index
         return pd.DataFrame(
             {
-                "feature": self.feature_importance_.index,
+                "feature": features,
                 "importance": self.feature_importance_.values,
-                "selected": [f in self.selected_features_ for f in self.feature_importance_.index],
+                "selected": [f in selected for f in features],
+                "removed_by": [None if f in selected else reasons.get(f, "removed") for f in features],
             }
         ).reset_index(drop=True)
 

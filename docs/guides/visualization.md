@@ -33,7 +33,8 @@ cv_diagnostics(result.best_cv_result, save_path="plots/diagnostics.png")
 ```python
 from h2ml.plots.plots import shap_importance, shap_summary_plot, shap_dependence
 
-# Horizontal bar chart — mean absolute SHAP per feature
+# Horizontal bar chart — mean absolute SHAP per feature; selected features in blue,
+# removed ones coloured by the step-2 filter that dropped them (correlated, VIF, low contribution)
 shap_importance(result.selector, save_path="plots/shap_bar.png")
 
 # Beeswarm — direction and magnitude per sample for the final best model

@@ -99,6 +99,41 @@ class TestSelectorMinImportanceShare:
         ):
             selector.fit(store)
         assert selector.selected_features_ == ["a", "c", "d"]
+        assert selector.removal_reasons_ == {"b": "correlated", "e": "low_importance"}
+
+    def test_plot_legend_shows_each_removal_reason(self, monkeypatch):
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+
+        from h2ml.plots.plots import shap_importance
+
+        monkeypatch.setattr(plt, "show", lambda: None)
+        selector = self._fit(0.05)
+        selector.removal_reasons_["c"] = "correlated"  # simulate a correlation drop as well
+        selector.selected_features_ = ["a", "b"]
+        shap_importance(selector)
+        labels = [t.get_text() for t in plt.gca().get_legend().get_texts()]
+        plt.close("all")
+        assert labels == ["Selected", "Removed (correlated)", "Removed (low contribution)"]
+
+    def test_removal_reason_recorded(self):
+        summary = self._fit(0.05).importance_summary().set_index("feature")
+        assert summary.loc[["d", "e"], "removed_by"].tolist() == ["low_importance", "low_importance"]
+        assert summary.loc[["a", "b", "c"], "removed_by"].isna().all()
+
+    def test_restored_feature_has_no_removal_reason(self):
+        selector = self._fit(0.2, min_features=3)
+        assert "c" not in selector.removal_reasons_
+        assert selector.removal_reasons_ == {"d": "low_importance", "e": "low_importance"}
+
+    def test_old_selector_without_reasons_reports_removed(self):
+        selector = self._fit(0.05)
+        del selector.removal_reasons_  # as unpickled from before reasons were recorded
+        removed_by = selector.importance_summary()["removed_by"]
+        assert removed_by.isna().tolist() == [True, True, True, False, False]
+        assert removed_by.iloc[3:].tolist() == ["removed", "removed"]
 
     def test_invalid_share_raises(self):
         with pytest.raises(ValueError, match="min_importance_share"):
