@@ -118,6 +118,7 @@ Step 4 is skipped when the winning model has `opt_enabled=False` in the registry
 | `min_features` | `1` | Minimum features retained after the correlation filter |
 | `handle_imbalance` | `False` | Inject `class_weight="balanced"` for supporting classifiers; `"auto"` only when the minority-class ratio is below 0.1 |
 | `max_vif` | `None` | Step 2: after the correlation filter, drop features whose variance inflation factor exceeds this value; `None` skips |
+| `min_importance_share` | `None` | Step 2: after the correlation and VIF filters, drop features whose share of total mean \|SHAP\| is below this value (e.g. `0.01` = 1%); `None` skips |
 | `prefer_reduced_on_tie` | `False` | Step 3: select a reduced-feature candidate over an all-features winner when the two are statistically tied on paired folds (1-SE rule) |
 | `select_features_in_folds` | `False` | Step 3: re-run feature selection on each fold's training rows, so the default-vs-reduced comparison is unbiased (about `n_splits`× the step-2 cost) |
 | `selection_scoring` | `"pooled"` | Regression selection in steps 1, 3 and 4: one score over all out-of-fold rows. `"fold_mean"` uses the mean of fold scores with a fold-spread penalty. Classification always uses the fold mean |
