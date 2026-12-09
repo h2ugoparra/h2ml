@@ -1,7 +1,8 @@
 """
 h2ml/evaluation/folds.py
 
-Per-fold make-up of a CV run: rows and minority rows on each side of every fold, and for
+Per-fold make-up of a CV run: rows, and rows of what a fold's score depends on (the rarer
+class for classification, non-zero rows for regression), on each side of every fold, and for
 year-grouped or space-time CV which spatial fold and years each fold holds out. Small or
 single-class folds make fold scores noisy (AUC is undefined on a single-class fold), so this
 is the first thing to look at when fold scores spread widely.
@@ -18,8 +19,13 @@ from h2ml.core.base import TaskType
 from h2ml.core.cv_result import CVResult
 
 
-def _minority_mask(y: np.ndarray, task_type: TaskType) -> np.ndarray:
-    """Rows of the rarest class of y (classification) or the non-zero rows (regression)."""
+def count_label(task_type: TaskType) -> str:
+    """Column suffix of fold_summary's counted rows: "rarer" (classification) or "nonzero" (regression)."""
+    return "rarer" if task_type == TaskType.CLASSIFICATION else "nonzero"
+
+
+def _counted_mask(y: np.ndarray, task_type: TaskType) -> np.ndarray:
+    """Rows of the rarer class of y (classification) or the non-zero rows (regression)."""
     if task_type == TaskType.CLASSIFICATION:
         classes, counts = np.unique(y, return_counts=True)
         return y == classes[counts.argmin()]
@@ -49,9 +55,13 @@ def fold_summary(splitter: Any, cv_result: CVResult, y: np.ndarray, task_type: T
         Year_group        year group held out (year-grouped and space-time CV)
         Years             years the fold's test rows span, e.g. "2015-2018"
         Group_years       years the whole year group spans
-        Test_rows, Test_minority, Train_rows, Train_minority
-                          minority = rows of y's rarest class (classification) or non-zero
-                          rows (regression) — what a fold's score depends on
+        Test_rows, Train_rows
+                          rows on each side of the fold
+        Test_rarer, Train_rarer
+                          classification: rows of y's rarer class — presences for most
+                          targets, absences when presences are the majority (ties: class 0)
+        Test_nonzero, Train_nonzero
+                          regression: rows with a non-zero target, whatever their share
         Single_class      classification: the test rows hold one class only, so AUC and
                           AUCPR are undefined on that fold
 
@@ -62,7 +72,8 @@ def fold_summary(splitter: Any, cv_result: CVResult, y: np.ndarray, task_type: T
         task_type: TaskType of the run.
     """
     y = np.asarray(y)
-    minority = _minority_mask(y, task_type)
+    counted = _counted_mask(y, task_type)
+    label = count_label(task_type)
     space, group, year = _fold_axes(splitter)
     rows = []
     for k, fold in enumerate(cv_result.folds):
@@ -77,9 +88,9 @@ def fold_summary(splitter: Any, cv_result: CVResult, y: np.ndarray, task_type: T
             row["Group_years"] = f"{in_group.min()}-{in_group.max()}"
         row |= {
             "Test_rows": te.size,
-            "Test_minority": int(minority[te].sum()),
+            f"Test_{label}": int(counted[te].sum()),
             "Train_rows": tr.size,
-            "Train_minority": int(minority[tr].sum()),
+            f"Train_{label}": int(counted[tr].sum()),
         }
         if task_type == TaskType.CLASSIFICATION:
             row["Single_class"] = np.unique(y[te]).size < 2

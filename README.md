@@ -126,7 +126,7 @@ Step 4 is skipped when the winning model has `opt_enabled=False` in the registry
 | `holdout_frac` | `0.0` | Fraction of rows set aside before step 1 and scored once on the final configuration |
 | `holdout_strategy` | `"auto"` | `"auto"` (`"time"` with `cv_groups`, else whole spatial blocks with coords, else random), `"random"` or `"time"` (latest rows by `store.times`; whole years with `cv_groups`) |
 | `holdout_refit` | `"dev"` | Rows the final model fits on with a holdout: `"dev"` or `"all"` |
-| `holdout_min_minority` | `None` | Drop the holdout when it would hold fewer rare-class (or non-zero) rows than this |
+| `holdout_min_minority` | `None` | Drop the holdout when it would hold fewer rows than this of any class (classification) or of non-zero rows (regression) |
 | `time_bin_resolution` | `"month"` | Time bins for local conformal cells: `"month"` or `"season"` |
 | `random_state` | `42` | Global seed |
 | `verbose` | `False` | Log step-by-step progress to stdout |
@@ -182,7 +182,7 @@ result.cv_type                    # "spatial" | "random" | "year" | "space_time"
 result.cv_warnings                # failed folds and [metric], [ranking], [selection], [transform], [skill], [holdout] flags
 result.ranking_robustness()       # paired-fold ties and per-metric ranks of the selection
 result.oof_skill()                # classification: pooled OOF Brier and Brier skill over prevalence
-result.fold_summary()             # rows / minority rows per fold, and the space-time cell each holds out
+result.fold_summary()             # rows / rarer-class (or non-zero) rows per fold, and the space-time cell each holds out
 result.step1_agg_df               # per-model mean/std metrics from step 1
 result.features_reduced           # PipelineData after feature selection
 result.selector.importance_summary()  # SHAP importances as a DataFrame

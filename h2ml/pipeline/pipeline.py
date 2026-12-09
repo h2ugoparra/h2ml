@@ -248,12 +248,13 @@ class PipelineConfig:
                              rows; more data, but both are then approximate.
                              Default: "dev".
         holdout_min_minority: Drop the holdout, and run as if holdout_frac=0, when it would
-                             hold fewer rows than this of its rarest class (classification)
-                             or of non-zero rows (regression). Its rows then return to the
-                             dev set, conformal calibration uses CV residuals, and a
-                             [holdout] warning records it. The count is taken on the actual
-                             split, so spatial blocks are counted as drawn. None — always
-                             keep the holdout. Default: None.
+                             hold fewer rows than this of any class — in practice its
+                             scarcest one — (classification) or of non-zero rows
+                             (regression). Its rows then return to the dev set, conformal
+                             calibration uses CV residuals, and a [holdout] warning records
+                             it. The count is taken on the actual split, so spatial blocks
+                             are counted as drawn. None — always keep the holdout.
+                             Default: None.
     """
 
     task_type: TaskType | str = TaskType.CLASSIFICATION
@@ -665,9 +666,10 @@ class PipelineResult:
 
     def fold_summary(self) -> pd.DataFrame:
         """
-        One row per CV fold of the selected configuration: rows and minority rows on each
-        side, Single_class (classification), and which spatial fold and years each fold
-        holds out under spatial, year-grouped or space-time CV. See
+        One row per CV fold of the selected configuration: rows and rarer-class
+        (classification) or non-zero (regression) rows on each side, Single_class
+        (classification), and which spatial fold and years each fold holds out under
+        spatial, year-grouped or space-time CV. See
         h2ml.evaluation.folds.fold_summary for the columns.
 
         Raises:
@@ -1662,7 +1664,7 @@ class H2MLPipeline:
                 )
             except HoldoutTooThin as e:
                 is_clf = self.config.task_type == TaskType.CLASSIFICATION
-                kind = "rows of its rarest class" if is_clf else "non-zero rows"
+                kind = "rows of its scarcest class" if is_clf else "non-zero rows"
                 dropped_warning = (
                     f"[holdout] Holdout dropped: it would hold {e.n_minority} {kind} of {e.n_holdout}, below "
                     f"holdout_min_minority={e.min_minority}. Steps run on all rows and conformal uses CV residuals."

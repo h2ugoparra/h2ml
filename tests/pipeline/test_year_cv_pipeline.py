@@ -11,6 +11,7 @@ from __future__ import annotations
 from unittest.mock import MagicMock, patch
 
 import numpy as np
+import pandas as pd
 import pytest
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.linear_model import Ridge
@@ -200,6 +201,36 @@ class TestSpaceTimeCV:
         assert out.exists() and out.stat().st_size > 0
         with pytest.raises(ValueError, match="space-time"):
             plot_space_time_cells(df.drop(columns="Spatial_fold"))
+        with pytest.raises(ValueError, match="Test_rarer or Test_nonzero"):
+            plot_space_time_cells(df.drop(columns="Test_nonzero"))  # regression run
+
+    @pytest.mark.parametrize(("col", "label"), [("rarer", "Test rarer-class rows"), ("nonzero", "Test non-zero rows")])
+    def test_cell_plot_labels_follow_the_counted_rows(self, monkeypatch, col, label):
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+
+        from h2ml.plots import plot_space_time_cells
+
+        monkeypatch.setattr(plt, "show", lambda: None)
+        df = pd.DataFrame(
+            {
+                "Fold": [0, 1],
+                "Spatial_fold": [0, 1],
+                "Year_group": [0, 0],
+                "Group_years": ["2010-2012"] * 2,
+                "Test_rows": [10, 12],
+                f"Test_{col}": [3, 4],
+                "Train_rows": [12, 10],
+                f"Train_{col}": [4, 3],
+            }
+        )
+        plot_space_time_cells(df)
+        fig = plt.gcf()
+        assert fig.axes[-1].get_ylabel() == label  # colour bar
+        assert label.removeprefix("Test ") in fig.axes[0].get_title()
+        plt.close("all")
 
     def test_final_model_builds_with_local_conformal_and_aoa(self):
         store = _store()
