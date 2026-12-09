@@ -1,7 +1,7 @@
 """
 tests/evaluation/test_folds.py
 
-fold_summary: per-fold rows/minority rows and the spatial fold / years each fold holds out.
+fold_summary: per-fold rows, rarer-class / non-zero rows, and the spatial fold / years each fold holds out.
 """
 
 from __future__ import annotations
@@ -52,8 +52,8 @@ class TestFoldSummary:
         assert {"Spatial_fold", "Year_group", "Years", "Group_years", "Single_class"} <= set(df.columns)
         assert df[["Spatial_fold", "Year_group"]].drop_duplicates().shape[0] == len(df)
         assert df["Test_rows"].sum() == y.size  # every row tested once
-        # The rarest class here is 1
-        assert df["Test_minority"].sum() == y.sum()
+        # The rarer class here is 1
+        assert df["Test_rarer"].sum() == y.sum()
         years = season_years(times)
         for g, span in df.groupby("Year_group")["Group_years"].first().items():
             in_group = years[sp.years.group_id_ == g]
@@ -74,17 +74,17 @@ class TestFoldSummary:
             assert list(df.columns) == [
                 "Fold",
                 "Test_rows",
-                "Test_minority",
+                "Test_rarer",
                 "Train_rows",
-                "Train_minority",
+                "Train_rarer",
                 "Single_class",
             ]
 
-    def test_minority_is_rarest_class_even_when_it_is_zero(self):
+    def test_rarer_class_is_counted_even_when_it_is_zero(self):
         y = np.array([1] * 8 + [0] * 2)
         cv = _cv(StratifiedKFold(n_splits=2), y.size, y)
         df = fold_summary(None, cv, y, TaskType.CLASSIFICATION)
-        assert df["Test_minority"].tolist() == [1, 1] and not df["Single_class"].any()
+        assert df["Test_rarer"].tolist() == [1, 1] and not df["Single_class"].any()
 
     def test_single_class_fold_is_flagged(self):
         y = np.array([0, 0, 0, 0, 1, 1, 0, 1])
@@ -97,8 +97,15 @@ class TestFoldSummary:
         df = fold_summary(None, CVResult("m", TaskType.CLASSIFICATION, folds), y, TaskType.CLASSIFICATION)
         assert df["Single_class"].tolist() == [True, False]
 
-    def test_regression_minority_is_non_zero_rows(self):
+    def test_regression_counts_non_zero_rows(self):
         y = np.array([0.0, 0, 2.5, 0, 1.0, 0])
         cv = _cv(StratifiedKFold(n_splits=2), y.size, (y > 0).astype(int))
         df = fold_summary(None, cv, y, TaskType.REGRESSION)
-        assert df["Test_minority"].sum() == 2 and "Single_class" not in df.columns
+        assert df["Test_nonzero"].sum() == 2 and "Single_class" not in df.columns
+        assert "Test_rarer" not in df.columns
+
+    def test_regression_counts_non_zero_rows_even_when_they_are_the_majority(self):
+        y = np.array([3.0, 1, 2.5, 0, 1.0, 4])
+        cv = _cv(StratifiedKFold(n_splits=2), y.size, (y > 0).astype(int))
+        df = fold_summary(None, cv, y, TaskType.REGRESSION)
+        assert df["Test_nonzero"].sum() == 5

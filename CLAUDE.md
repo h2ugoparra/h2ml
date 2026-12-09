@@ -101,7 +101,7 @@ result = pipeline.run_step4_only(result)    # re-run HPO only (needs above + bes
 | `holdout_frac` | `0.0` | Rows set aside before step 1, scored once on the final config (`result.holdout_df`); steps run on the rest. Conformal then uses holdout residuals and local conformal is skipped |
 | `holdout_strategy` | `"auto"` | `"auto"` (whole spatial blocks drawn at random up to `holdout_frac` if coords, else random/stratified), `"random"`, `"time"` (latest rows by `store.times`) |
 | `holdout_refit` | `"dev"` | `build_final_model` fits on `"dev"` rows only, or `"all"` (dev + holdout) |
-| `holdout_min_minority` | `None` | Drop the holdout (as `holdout_frac=0`) when the drawn split holds fewer rarest-class (classification) or non-zero (regression) rows; `[holdout] Holdout dropped` in `cv_warnings` |
+| `holdout_min_minority` | `None` | Drop the holdout (as `holdout_frac=0`) when the drawn split holds fewer rows of any class (classification) or non-zero rows (regression); `[holdout] Holdout dropped` in `cv_warnings` |
 | `spatial_cv_method` | `"spcv"` | Spatial CV strategy: `"block"` or `"spcv"` (ignored when `store.coords` is `None`) |
 | `spatial_cv_metric` | `"euclidean"` | Distance metric: `"euclidean"` or `"haversine"` |
 | `time_bin_resolution` | `"month"` | Temporal bin granularity for local conformal calibration (not used by CV): `"month"` or `"season"` |
@@ -127,7 +127,8 @@ result.save(path) / PipelineResult.load(path)  # serialise/reload
 result.ranking_robustness(step=None)            # paired-fold gaps/ties + per-metric ranks (step 3 if run, else 1)
 result.oof_skill()                              # binary clf: OOF_Brier, OOF_BSS (vs per-fold train prevalence),
                                                 # OOF_BSS_overall (vs overall prevalence; for comparing CV designs)
-result.fold_summary()                           # per fold: rows/minority rows, Single_class, spatial fold/years held out
+result.fold_summary()                           # per fold: rows, Test/Train_rarer (clf) or _nonzero (reg), Single_class,
+                                                # spatial fold/years held out
 # cv_warnings also carries advisory [metric] (step 1) and [ranking] (steps 1 & 3) flags;
 # Is_Winner in ranking_robustness is the selection's winner before prefer_reduced_on_tie;
 # [selection] flags constant-prediction candidates, which selection excludes unless all are flat;

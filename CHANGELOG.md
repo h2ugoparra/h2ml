@@ -19,7 +19,9 @@ All notable changes to this project will be documented in this file.
   Brier skill over each fold's training prevalence (`OOF_BSS`) and over the overall
   prevalence (`OOF_BSS_overall`, for comparing CV designs). A new `[skill]` warning flags a
   winner with `OOF_BSS` ≤ 0, and `multi_metric`'s `runs_df` carries the three columns.
-- `PipelineResult.fold_summary()`: rows and minority rows per fold, single-class test folds,
+- `PipelineResult.fold_summary()`: rows per fold and the rows its score depends on —
+  `Test_rarer`/`Train_rarer` (classification: the rarer class) or
+  `Test_nonzero`/`Train_nonzero` (regression: non-zero rows) —, single-class test folds,
   and the spatial fold and years each fold holds out. `plot_space_time_cells` draws a
   space-time run's summary as a spatial fold × year group grid.
 

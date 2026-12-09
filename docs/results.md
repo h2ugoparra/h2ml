@@ -82,8 +82,10 @@ three columns for every metric.
 result.fold_summary()   # one row per fold of the selected configuration
 ```
 
-Rows and minority rows (the rarest class, or non-zero rows for regression) on each side of
-every fold, `Single_class` for classification (AUC is undefined on such a fold), and under
+`Test_rows`/`Train_rows` on each side of every fold, and the rows its score depends on:
+`Test_rarer`/`Train_rarer` for classification (the rarer class — presences for most
+targets, absences when presences are the majority) or `Test_nonzero`/`Train_nonzero` for
+regression (non-zero rows, whatever their share). Then `Single_class` for classification (AUC is undefined on such a fold), and under
 spatial, year-grouped or space-time CV the `Spatial_fold`, `Year_group`, `Years` (of the
 test rows) and `Group_years` each fold holds out. Small or near-empty folds are the usual
 reason fold scores spread widely. For space-time CV,

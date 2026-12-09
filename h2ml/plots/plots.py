@@ -745,9 +745,10 @@ def plot_space_time_cells(
 ) -> None:
     """
     Heatmap of space-time CV folds: one cell per spatial fold × year group, coloured by
-    the minority rows in its test set and annotated with test and training counts
-    (minority/rows). Shows at a glance which cells are too small or hold almost none of
-    the class a fold score depends on.
+    the rows a fold score depends on in its test set — the rarer class (classification,
+    Test_rarer) or non-zero rows (regression, Test_nonzero) — and annotated with test and
+    training counts (counted/rows). Shows at a glance which cells are too small or hold
+    almost none of those rows.
 
     Args:
         fold_df:   PipelineResult.fold_summary() of a space-time run (needs Spatial_fold,
@@ -764,29 +765,36 @@ def plot_space_time_cells(
     needed = {"Spatial_fold", "Year_group", "Group_years"}
     if not needed <= set(fold_df.columns):
         raise ValueError(f"fold_df needs {sorted(needed)} — a space-time run's fold_summary().")
+    if "Test_rarer" in fold_df.columns:
+        label, what = "rarer", "rarer-class rows"
+    elif "Test_nonzero" in fold_df.columns:
+        label, what = "nonzero", "non-zero rows"
+    else:
+        raise ValueError("fold_df needs Test_rarer or Test_nonzero — a fold_summary() table.")
+    test_col, train_col = f"Test_{label}", f"Train_{label}"
     groups = fold_df.drop_duplicates("Year_group").sort_values("Year_group")
-    grid = fold_df.pivot(index="Spatial_fold", columns="Year_group", values="Test_minority").sort_index()
+    grid = fold_df.pivot(index="Spatial_fold", columns="Year_group", values=test_col).sort_index()
     values = grid.to_numpy(dtype=float)
 
     fig, ax = plt.subplots(figsize=(1.8 * grid.shape[1] + 2.5, 1.1 * grid.shape[0] + 1.8))
     im = ax.imshow(values, cmap="viridis")
     threshold = np.nanmax(values) / 2 if np.isfinite(values).any() else 0
-    for r in fold_df.itertuples():
-        i = list(grid.index).index(r.Spatial_fold)
-        j = list(grid.columns).index(r.Year_group)
+    for _, r in fold_df.iterrows():
+        i = list(grid.index).index(r["Spatial_fold"])
+        j = list(grid.columns).index(r["Year_group"])
         ax.text(
             j,
             i,
-            f"test {r.Test_minority}/{r.Test_rows}\ntrain {r.Train_minority}/{r.Train_rows}",
+            f"test {r[test_col]}/{r['Test_rows']}\ntrain {r[train_col]}/{r['Train_rows']}",
             ha="center",
             va="center",
             fontsize=8,
-            color="white" if r.Test_minority < threshold else "black",
+            color="white" if r[test_col] < threshold else "black",
         )
     ax.set_xticks(range(grid.shape[1]), groups["Group_years"].tolist())
     ax.set_yticks(range(grid.shape[0]), [str(v) for v in grid.index])
     ax.set_xlabel("Year group (test)")
     ax.set_ylabel("Spatial fold (test)")
-    ax.set_title(title or "Space-time CV cells — minority rows / rows")
-    fig.colorbar(im, ax=ax, label="Test minority rows")
+    ax.set_title(title or f"Space-time CV cells — {what} / rows")
+    fig.colorbar(im, ax=ax, label=f"Test {what}")
     _save_or_show(save_path)

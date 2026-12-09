@@ -37,19 +37,25 @@ MAX_HOLDOUT_SIZE_MISS = 0.25
 
 
 class HoldoutTooThin(ValueError):
-    """Raised by split_holdout when the holdout falls below min_minority (see holdout_minority)."""
+    """
+    Raised by split_holdout when the holdout falls below min_minority (see holdout_minority).
 
-    def __init__(self, n_minority: int, min_minority: int, n_holdout: int):
+    n_minority counts the rows the holdout score depends on: the holdout's scarcest class
+    (classification) or its non-zero rows (regression); kind names them in the message.
+    """
+
+    def __init__(self, n_minority: int, min_minority: int, n_holdout: int, kind: str = "counted rows"):
         self.n_minority = n_minority
         self.min_minority = min_minority
         self.n_holdout = n_holdout
-        super().__init__(f"The holdout would hold {n_minority} minority row(s), below min_minority={min_minority}.")
+        super().__init__(f"The holdout would hold {n_minority} {kind}, below min_minority={min_minority}.")
 
 
 def holdout_minority(y_holdout: np.ndarray, y_all: np.ndarray, task_type: TaskType) -> int:
     """
-    Rows of what a holdout score depends on: the rarest class of y_all (classification)
-    or the non-zero rows (regression). A class missing from the holdout counts as 0.
+    Rows of what a holdout score depends on: for classification, the count of whichever
+    class of y_all the holdout holds fewest of (usually the overall rarer class); for
+    regression, the non-zero rows. A class missing from the holdout counts as 0.
     """
     if task_type == TaskType.CLASSIFICATION:
         return min(int(np.sum(y_holdout == c)) for c in np.unique(y_all))
@@ -109,7 +115,7 @@ def split_holdout(
         for the same rows and seed the holdout does not depend on y or X.
 
     Args:
-        min_minority: When set, a holdout with fewer rows than this of its rarest class
+        min_minority: When set, a holdout holding fewer rows than this of any class
                       (classification) or of non-zero rows (regression) raises
                       HoldoutTooThin instead of being returned. None skips the check.
 
@@ -166,7 +172,8 @@ def split_holdout(
     if min_minority is not None and test_idx.size > 0:
         n_minority = holdout_minority(store.y[test_idx], store.y, task_type)
         if n_minority < min_minority:
-            raise HoldoutTooThin(n_minority, min_minority, test_idx.size)
+            kind = "rows of its scarcest class" if task_type == TaskType.CLASSIFICATION else "non-zero rows"
+            raise HoldoutTooThin(n_minority, min_minority, test_idx.size, kind)
     if test_idx.size == 0 or dev_idx.size == 0:
         raise ValueError(f"Holdout split left an empty set (dev={dev_idx.size}, holdout={test_idx.size}).")
     if task_type == TaskType.CLASSIFICATION:
