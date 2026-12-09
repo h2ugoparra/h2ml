@@ -12,14 +12,14 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 import pytest
-from sklearn.ensemble import RandomForestClassifier
+from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
 
 from h2ml.core.base import TaskType
 from h2ml.core.feature_store import PipelineData
 from h2ml.features.correlation import remove_low_importance_features
 from h2ml.features.selector import FeatureSelector
 from h2ml.pipeline.pipeline import PipelineConfig
-from h2ml.pipeline.step import make_classifier
+from h2ml.pipeline.step import make_classifier, make_regressor
 
 # shares: a 0.50, b 0.30, c 0.15, d 0.04, e 0.01
 _IMPORTANCE = pd.Series([50.0, 30.0, 15.0, 4.0, 1.0], index=["a", "b", "c", "d", "e"])
@@ -160,3 +160,37 @@ class TestConfigMinImportanceShare:
         store = PipelineData(X=rng.standard_normal((20, 2)), feature_names=["x", "y"], y=rng.integers(0, 2, 20))
         selector = pipeline._make_selector(pipeline.models[0].name, store, None)
         assert selector.min_importance_share == 0.02
+
+
+class TestRegressionMinImportanceShare:
+    """Unmocked end-to-end check on a regressor: real OOF TreeExplainer SHAP."""
+
+    @staticmethod
+    def _store() -> PipelineData:
+        rng = np.random.default_rng(0)
+        X = rng.standard_normal((300, 6))
+        X[:, 1] = X[:, 0] + 0.05 * rng.standard_normal(300)  # near-copy of f0
+        y = 3 * X[:, 0] + 1.5 * X[:, 2] + rng.standard_normal(300)  # f3, f4, f5 are noise
+        return PipelineData(X=X, feature_names=[f"f{i}" for i in range(6)], y=y)
+
+    def test_drops_correlated_and_low_contribution_features(self):
+        selector = FeatureSelector(
+            make_regressor(RandomForestRegressor(n_estimators=50, random_state=0)),
+            TaskType.REGRESSION,
+            min_importance_share=0.05,
+        ).fit(self._store())
+        assert set(selector.selected_features_) == {"f0", "f2"}
+        assert selector.removal_reasons_ == {
+            "f1": "correlated",
+            "f3": "low_importance",
+            "f4": "low_importance",
+            "f5": "low_importance",
+        }
+
+    def test_forwarded_to_selector(self):
+        from h2ml.pipeline.pipeline import H2MLPipeline
+
+        pipeline = H2MLPipeline(PipelineConfig(task_type="regression", metric="R2", min_importance_share=0.05))
+        selector = pipeline._make_selector(pipeline.models[0].name, self._store(), None)
+        assert selector.task_type == TaskType.REGRESSION
+        assert selector.min_importance_share == 0.05
