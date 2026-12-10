@@ -4,7 +4,9 @@
 [![PyPI](https://img.shields.io/pypi/v/h2ml)](https://pypi.org/project/h2ml/)
 [![Docs](https://img.shields.io/badge/docs-h2ugoparra.github.io%2Fh2ml-blue)](https://h2ugoparra.github.io/h2ml/)
 
-A 4-step AutoML pipeline for tabular data that wraps sklearn-compatible estimators. Given a feature matrix and target, it screens all registered models, reduces features via SHAP importance and correlation filtering, and tunes the winner with Optuna — all in one call.
+A 4-step AutoML pipeline for spatial and spatio-temporal modelling of tabular data, such as species distribution models, wrapping sklearn-compatible estimators. In one call it screens all registered models, reduces features via SHAP importance and correlation filtering, and tunes the winner with Optuna.
+
+Validation is built for data with coordinates and dates: spatial and space-time cross-validation, spatial holdouts, area-of-applicability masks (Meyer & Pebesma) and prediction maps. Without coordinates it runs as a general tabular AutoML pipeline.
 
 ## Installation
 
