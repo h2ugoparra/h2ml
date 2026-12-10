@@ -79,6 +79,7 @@ def build_applicability_domain(
     fold_ids: np.ndarray,
     weights: Optional[np.ndarray] = None,
     random_state: int = 42,
+    train_rows: Optional[dict[int, np.ndarray]] = None,
 ) -> ApplicabilityDomain:
     """
     Fit an ApplicabilityDomain on the training rows and their CV fold assignment.
@@ -90,6 +91,9 @@ def build_applicability_domain(
                       out) are kept as neighbours but get no training DI.
         weights:      (p,) non-negative feature weights; None or all-zero → equal.
         random_state: Seed for subsampling the mean pairwise distance.
+        train_rows:   Training row indices of each fold id, for splitters that leave
+                      rows out of training (space-time CV). A fold missing from it
+                      trains on every row outside the fold.
 
     Returns:
         ApplicabilityDomain.
@@ -122,7 +126,8 @@ def build_applicability_domain(
 
     train_di = []
     for k in folds:
-        test, train = fold_ids == k, fold_ids != k
+        test = fold_ids == k
+        train = train_rows[k] if train_rows is not None and k in train_rows else fold_ids != k
         dist, _ = NearestNeighbors(n_neighbors=1).fit(Z[train]).kneighbors(Z[test])
         train_di.append(dist[:, 0] / mean_distance)
     train_di = np.concatenate(train_di)

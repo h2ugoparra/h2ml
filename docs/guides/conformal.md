@@ -45,7 +45,7 @@ When `store.coords` (and optionally `store.times`) are provided, `build_final_mo
 
 OOF residuals are partitioned into a two-level structure:
 
-1. **Spatial blocks** — from the CV splitter's `block_id_` (quantile-grid cells or AHC clusters). Each block gets its own sorted score distribution.
+1. **Spatial blocks** — from the CV splitter's `block_id_` (quantile-grid cells or AHC clusters). Each block gets its own sorted score distribution. With `cv_groups="year"` alone there are no blocks and local calibration is skipped; `space_time=True` keeps the spatial blocks.
 2. **Compound cells `(block, time_bin)`** — when `store.times` is provided, residuals within each block are further split by month or season.
 
 At inference, threshold lookup uses three levels of fallback:

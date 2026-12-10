@@ -90,3 +90,18 @@ class TestApplicabilityDomain:
         X, folds = _train()
         with pytest.raises(ValueError, match="fold ids"):
             build_applicability_domain(X, NAMES, folds[:-1])
+
+
+class TestTrainRows:
+    def test_left_out_rows_are_not_neighbours(self):
+        # Rows 30..59 duplicate rows 0..29 in another fold: with every row outside the
+        # fold as training, fold 0 finds its copies at distance 0; leaving them out of
+        # fold 0's training rows (as space-time CV does) must not.
+        rng = np.random.default_rng(0)
+        base = rng.standard_normal((30, len(NAMES)))
+        X = np.vstack([base, base, rng.standard_normal((30, len(NAMES)))])
+        folds = np.repeat([0, 1, 2], 30)
+        default = build_applicability_domain(X, NAMES, folds)
+        assert np.allclose(default.train_di[:30], 0.0)
+        aoa = build_applicability_domain(X, NAMES, folds, train_rows={0: np.arange(60, 90)})
+        assert np.all(aoa.train_di[:30] > 0)

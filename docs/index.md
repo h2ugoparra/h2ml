@@ -3,7 +3,9 @@
 ![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue)
 [![PyPI](https://img.shields.io/pypi/v/h2ml)](https://pypi.org/project/h2ml/)
 
-A 4-step AutoML pipeline for tabular data that wraps sklearn-compatible estimators. Given a feature matrix and target, it screens all registered models, reduces features via SHAP importance and correlation filtering, and tunes the winner with Optuna — all in one call.
+A 4-step AutoML pipeline for spatial and spatio-temporal modelling of tabular data, such as species distribution models, wrapping sklearn-compatible estimators. In one call it screens all registered models, reduces features via SHAP importance and correlation filtering, and tunes the winner with Optuna.
+
+Validation is built for data with coordinates and dates: spatial and space-time cross-validation, spatial holdouts, area-of-applicability masks (Meyer & Pebesma) and prediction maps. Without coordinates it runs as a general tabular AutoML pipeline.
 
 ```python
 from h2ml import H2MLPipeline, PipelineConfig, PipelineData
@@ -36,7 +38,7 @@ The pipeline can also be run partially: `run_step1_only()` screens models, and `
 - **Optional boosting** — LightGBM, XGBoost, CatBoost registered when installed
 - **[Custom models](guides/models.md)** — your own estimators, a subset of the registry, or different search spaces
 - **SHAP feature selection** — out-of-fold SHAP avoids leaking importance scores
-- **Cross-validation** — stratified k-fold for classification and k-fold for regression, or [spatial block and AHC-based splitters](spatial_cv.md) when `store.coords` is set
+- **Cross-validation** — stratified k-fold for classification and k-fold for regression, or [spatial block and AHC-based splitters](spatial_cv.md) when `store.coords` is set, or [year-grouped and space-time folds](spatial_cv.md#year-grouped-and-space-time-cv) with `cv_groups="year"`
 - **y-transform sweep** — log, sqrt, and winsorized variants evaluated jointly
 - **Persistence** — Parquet + npy + joblib; reload a run and resume from step 3 or 4
 

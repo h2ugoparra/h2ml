@@ -15,19 +15,21 @@
 | `n_hpo_repeats` | `1` | Independent HPO runs with different fold seeds; the best repeat is kept. `n_trials` is split across them (`n_trials // n_hpo_repeats` each), so the total cost stays the same |
 | `handle_imbalance` | `False` | Inject `class_weight="balanced"` for classifiers that support it. `"auto"` injects only when the minority-class ratio is below 0.1 |
 | `max_vif` | `None` | Step 2: after the correlation filter, drop the lowest-ranked feature whose variance inflation factor exceeds this value until none does. It catches features that are linear combinations of several retained ones, which pairwise correlation misses. `5` or `10` are common choices. |
+| `min_importance_share` | `None` | Step 2: after the correlation and VIF filters, drop features whose mean \|SHAP\| is below this share of the total over the retained features (e.g. `0.01` = 1%). Shares are relative, so the cut does not depend on the SHAP output scale (log-odds, probability, transformed target), and they are renormalised after the earlier filters so a dropped correlated partner no longer counts. Applied once, without re-cutting. `min_features` still applies, and step 3 checks whether the smaller set helps. A feature with a strong effect on only a few rows can have a low mean, so keep the value small. |
 | `prefer_reduced_on_tie` | `False` | Step 3: when an all-features winner is statistically tied (paired folds, within one corrected SE) with a reduced-feature candidate, select the best-ranked tied reduced candidate instead. See [Preferring reduced features on ties](#preferring-reduced-features-on-ties). |
 | `selection_scoring` | `"pooled"` | Regression selection in steps 1, 3 and 4: one score over all out-of-fold rows. `"fold_mean"` uses the mean of fold scores with a fold-spread penalty. Classification always uses the fold mean. |
 | `mean_correction` | `None` | `"ratio"`: `build_final_model()` rescales the predictions of `log`/`sqrt`-family models so their total matches the observed out-of-fold total (`FinalModel.mean_ratio`, clamped to 0.1–10). CV scores, selection and `holdout_df` stay uncorrected. See [Predicted totals](guides/transforms.md#predicted-totals-and-mean_correction). |
 | `select_features_in_folds` | `False` | Step 3: re-run the step-2 selector on each fold's training rows and score reduced candidates on those per-fold sets, so the default-vs-reduced comparison is unbiased. Costs about `n_splits` extra step-2 runs. See [Selecting features inside CV folds](#selecting-features-inside-cv-folds). |
 | `holdout_frac` | `0.0` | Fraction of rows set aside before step 1 and scored once at the end. `0` disables it; range `[0, 0.5]`. See [Outer holdout](validation.md#outer-holdout). |
-| `holdout_strategy` | `"auto"` | `"auto"` — whole spatial blocks when `store.coords` is set, else random (stratified for classification). `"random"` — random even with coords. `"time"` — the latest rows by `store.times`. |
+| `holdout_strategy` | `"auto"` | `"auto"` — `"time"` with `cv_groups`, else whole spatial blocks when `store.coords` is set, else random (stratified for classification). `"random"` — random even with coords. `"time"` — the latest rows by `store.times` (whole years with `cv_groups`). |
 | `holdout_refit` | `"dev"` | Rows `build_final_model()` fits on when a holdout exists: `"dev"` (the steps' rows only) or `"all"` (dev + holdout) |
 | `holdout_min_minority` | `None` | Drop the holdout (run as with `holdout_frac=0`) when it would hold fewer rows than this of its rarest class (classification) or of non-zero rows (regression); recorded in `cv_warnings`. `None` always keeps it |
 | `random_state` | `42` | Global seed for folds, models, and Optuna |
 | `verbose` | `False` | Log step-by-step progress |
 | `time_bin_resolution` | `"month"` | Time bin granularity for compound (spatial block × time) conformal cells: `"month"` (bins 1–12) or `"season"` (0=DJF, 1=MAM, 2=JJA, 3=SON). Only used when `store.times` is provided. |
 
-Spatial CV parameters are documented in [Spatial CV](spatial_cv.md).
+Spatial CV parameters, and the year-grouped and space-time designs (`cv_groups`,
+`year_start_month`, `year_gap`, `space_time`), are documented in [Spatial CV](spatial_cv.md).
 
 ---
 

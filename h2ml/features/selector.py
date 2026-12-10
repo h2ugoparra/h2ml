@@ -21,7 +21,11 @@ from loguru import logger
 
 from h2ml.core.base import BasePreprocessor, TaskType
 from h2ml.core.feature_store import PipelineData
-from h2ml.features.correlation import remove_correlated_features, remove_high_vif_features
+from h2ml.features.correlation import (
+    remove_correlated_features,
+    remove_high_vif_features,
+    remove_low_importance_features,
+)
 from h2ml.features.shap_importance import get_oof_shap_values, get_shap_values
 
 
@@ -36,7 +40,10 @@ class FeatureSelector(BasePreprocessor):
         2. Ranks features by mean absolute SHAP importance.
         3. Removes features correlated above `corr_threshold` with higher-ranked features.
         4. Optionally (`max_vif`) removes multicollinear features, lowest-ranked first.
-        5. Stores `selected_features_` for use in `transform`.
+        5. Optionally (`min_importance_share`) removes features whose share of the
+           retained features' total importance is below the threshold.
+        6. Restores top-ranked features if fewer than `min_features` remain.
+        7. Stores `selected_features_` for use in `transform`.
 
     Transform phase:
         Returns a reduced `PipelineData` containing only the selected features.
@@ -69,6 +76,11 @@ class FeatureSelector(BasePreprocessor):
                         feature with a variance inflation factor above this value until
                         none is — catches features that are linear combinations of
                         several retained ones. None (default) skips the check.
+        min_importance_share: When set, after the correlation and VIF filters drop
+                        features whose mean |SHAP| is below this share of the total over
+                        the retained features (e.g. 0.01 = 1%). Shares are relative, so
+                        the cut does not depend on the SHAP output scale. Must be in
+                        (0, 1); `min_features` still applies. None (default) skips it.
         keep_all:       Skip SHAP and keep every feature, for a model whose predictions
                         don't vary: it gives no ranking, so any reduction would follow
                         column order. feature_importance_ is then all zeros and
@@ -98,6 +110,7 @@ class FeatureSelector(BasePreprocessor):
         train_target_fn: Optional[Callable] = None,
         n_jobs: int = 1,
         max_vif: Optional[float] = None,
+        min_importance_share: Optional[float] = None,
         keep_all: bool = False,
         _splitter: Any = None,
     ):
@@ -105,6 +118,8 @@ class FeatureSelector(BasePreprocessor):
             raise ValueError(f"min_features must be >= 1, got {min_features}")
         if max_vif is not None and max_vif <= 1:
             raise ValueError(f"max_vif must be > 1, got {max_vif}")
+        if min_importance_share is not None and not 0 < min_importance_share < 1:
+            raise ValueError(f"min_importance_share must be in (0, 1), got {min_importance_share}")
         super().__init__(name="FeatureSelector", verbose=verbose)
         self.step = step
         self.task_type = task_type
@@ -118,11 +133,13 @@ class FeatureSelector(BasePreprocessor):
         self.train_target_fn = train_target_fn
         self.n_jobs = n_jobs
         self.max_vif = max_vif
+        self.min_importance_share = min_importance_share
         self.keep_all = keep_all
         self._splitter = _splitter
 
         # Set after fit
         self.selected_features_: list[str] = []
+        self.removal_reasons_: dict[str, str] = {}
         self.feature_importance_: pd.Series = pd.Series(dtype=float)
         self.shap_values_: np.ndarray = np.array([])
 
@@ -148,6 +165,7 @@ class FeatureSelector(BasePreprocessor):
         if self.keep_all:
             self.feature_importance_ = pd.Series(0.0, index=store.feature_names)
             self.selected_features_ = list(store.feature_names)
+            self.removal_reasons_ = {}
             self._fitted = True
             return self
 
@@ -187,15 +205,33 @@ class FeatureSelector(BasePreprocessor):
                 random_state=self.random_state,
             )
 
-        # Remove correlated features in importance order
-        self.selected_features_ = remove_correlated_features(
-            X=store.to_frame(),
-            feature_importance=self.feature_importance_,
-            corr_threshold=self.corr_threshold,
+        # Remove correlated features in importance order, recording which filter drops each
+        self.removal_reasons_ = {}
+
+        def _apply(kept: list[str], reason: str) -> None:
+            kept_set = set(kept)
+            for f in self.selected_features_:
+                if f not in kept_set:
+                    self.removal_reasons_[f] = reason
+            self.selected_features_ = kept
+
+        self.selected_features_ = list(self.feature_importance_.index)
+        _apply(
+            remove_correlated_features(
+                X=store.to_frame(),
+                feature_importance=self.feature_importance_,
+                corr_threshold=self.corr_threshold,
+            ),
+            "correlated",
         )
         if self.max_vif is not None:
-            self.selected_features_ = remove_high_vif_features(
-                store.to_frame(), self.selected_features_, max_vif=self.max_vif
+            _apply(remove_high_vif_features(store.to_frame(), self.selected_features_, max_vif=self.max_vif), "vif")
+        if self.min_importance_share is not None:
+            _apply(
+                remove_low_importance_features(
+                    self.selected_features_, self.feature_importance_, min_share=self.min_importance_share
+                ),
+                "low_importance",
             )
 
         # Enforce minimum — restore top SHAP-ranked features when threshold is too aggressive
@@ -209,8 +245,10 @@ class FeatureSelector(BasePreprocessor):
                     if len(selected_set) >= self.min_features:
                         break
             self.selected_features_ = [f for f in self.feature_importance_.index if f in selected_set]
+            for f in restored:
+                self.removal_reasons_.pop(f, None)
             logger.warning(
-                f"FeatureSelector: corr_threshold={self.corr_threshold} reduced features to "
+                f"FeatureSelector: step-2 filters reduced features to "
                 f"{len(self.selected_features_) - len(restored)} — below min_features={self.min_features}. "
                 f"Restored {len(restored)} top-SHAP feature(s): {restored}."
             )
@@ -266,15 +304,21 @@ class FeatureSelector(BasePreprocessor):
 
     def importance_summary(self) -> pd.DataFrame:
         """
-        Returns a DataFrame of all features with their SHAP importance
-        and whether they were selected or removed.
+        Returns a DataFrame of all features with their SHAP importance, whether they
+        were selected, and which step-2 filter removed them (`removed_by`):
+        "correlated", "vif" or "low_importance"; missing for selected features. Selectors
+        fitted before reasons were recorded report "removed".
         """
         self._check_fitted()
+        reasons = getattr(self, "removal_reasons_", {})  # absent on older pickled selectors
+        selected = set(self.selected_features_)
+        features = self.feature_importance_.index
         return pd.DataFrame(
             {
-                "feature": self.feature_importance_.index,
+                "feature": features,
                 "importance": self.feature_importance_.values,
-                "selected": [f in self.selected_features_ for f in self.feature_importance_.index],
+                "selected": [f in selected for f in features],
+                "removed_by": [None if f in selected else reasons.get(f, "removed") for f in features],
             }
         ).reset_index(drop=True)
 

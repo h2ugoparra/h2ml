@@ -773,14 +773,17 @@ def _build_applicability(result: "PipelineResult", store: PipelineData) -> Optio
     if cv is None or not cv.folds:
         return None
     fold_ids = np.full(store.n_samples, -1)
+    train_rows = {}
     for k, fold in enumerate(cv.folds):
         fold_ids[fold.test_idx] = k
+        if fold.train_idx.size:
+            train_rows[k] = fold.train_idx
     importance = getattr(result.selector, "feature_importance_", None)
     weights = None
     if isinstance(importance, pd.Series) and not importance.empty:
         weights = importance.reindex(store.feature_names).fillna(0.0).to_numpy()
     try:
-        return build_applicability_domain(store.X, store.feature_names, fold_ids, weights)
+        return build_applicability_domain(store.X, store.feature_names, fold_ids, weights, train_rows=train_rows)
     except ValueError as e:
         logger.warning(f"Area of applicability skipped: {e}")
         return None

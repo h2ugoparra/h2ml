@@ -4,7 +4,9 @@
 [![PyPI](https://img.shields.io/pypi/v/h2ml)](https://pypi.org/project/h2ml/)
 [![Docs](https://img.shields.io/badge/docs-h2ugoparra.github.io%2Fh2ml-blue)](https://h2ugoparra.github.io/h2ml/)
 
-A 4-step AutoML pipeline for tabular data that wraps sklearn-compatible estimators. Given a feature matrix and target, it screens all registered models, reduces features via SHAP importance and correlation filtering, and tunes the winner with Optuna — all in one call.
+A 4-step AutoML pipeline for spatial and spatio-temporal modelling of tabular data, such as species distribution models, wrapping sklearn-compatible estimators. In one call it screens all registered models, reduces features via SHAP importance and correlation filtering, and tunes the winner with Optuna.
+
+Validation is built for data with coordinates and dates: spatial and space-time cross-validation, spatial holdouts, area-of-applicability masks (Meyer & Pebesma) and prediction maps. Without coordinates it runs as a general tabular AutoML pipeline.
 
 ## Installation
 
@@ -118,14 +120,15 @@ Step 4 is skipped when the winning model has `opt_enabled=False` in the registry
 | `min_features` | `1` | Minimum features retained after the correlation filter |
 | `handle_imbalance` | `False` | Inject `class_weight="balanced"` for supporting classifiers; `"auto"` only when the minority-class ratio is below 0.1 |
 | `max_vif` | `None` | Step 2: after the correlation filter, drop features whose variance inflation factor exceeds this value; `None` skips |
+| `min_importance_share` | `None` | Step 2: after the correlation and VIF filters, drop features whose share of total mean \|SHAP\| is below this value (e.g. `0.01` = 1%); `None` skips |
 | `prefer_reduced_on_tie` | `False` | Step 3: select a reduced-feature candidate over an all-features winner when the two are statistically tied on paired folds (1-SE rule) |
 | `select_features_in_folds` | `False` | Step 3: re-run feature selection on each fold's training rows, so the default-vs-reduced comparison is unbiased (about `n_splits`× the step-2 cost) |
 | `selection_scoring` | `"pooled"` | Regression selection in steps 1, 3 and 4: one score over all out-of-fold rows. `"fold_mean"` uses the mean of fold scores with a fold-spread penalty. Classification always uses the fold mean |
 | `mean_correction` | `None` | `"ratio"`: the final model rescales `log`/`sqrt`-family predictions so their total matches the observed out-of-fold total. CV scores and selection stay uncorrected |
 | `holdout_frac` | `0.0` | Fraction of rows set aside before step 1 and scored once on the final configuration |
-| `holdout_strategy` | `"auto"` | `"auto"` (whole spatial blocks with coords, else random), `"random"` or `"time"` (latest rows by `store.times`) |
+| `holdout_strategy` | `"auto"` | `"auto"` (`"time"` with `cv_groups`, else whole spatial blocks with coords, else random), `"random"` or `"time"` (latest rows by `store.times`; whole years with `cv_groups`) |
 | `holdout_refit` | `"dev"` | Rows the final model fits on with a holdout: `"dev"` or `"all"` |
-| `holdout_min_minority` | `None` | Drop the holdout when it would hold fewer rare-class (or non-zero) rows than this |
+| `holdout_min_minority` | `None` | Drop the holdout when it would hold fewer rows than this of any class (classification) or of non-zero rows (regression) |
 | `time_bin_resolution` | `"month"` | Time bins for local conformal cells: `"month"` or `"season"` |
 | `random_state` | `42` | Global seed |
 | `verbose` | `False` | Log step-by-step progress to stdout |
@@ -147,6 +150,17 @@ Set `store.coords` to an `(n_samples, 2)` array of spatial coordinates to activa
 | `pca_components` | `0.95` | Variance retained by PCA on block covariates in `spcv` stage 2 |
 | `spcv_use_target` | `True` | Include the target view in `spcv` fold assignment; holdouts and `nested_cv` outer folds never use it |
 
+### Year-grouped and space-time CV
+
+Set `store.times` and `cv_groups="year"` to hold out whole years (for models that predict future years); these take precedence over spatial blocks.
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `cv_groups` | `None` | `"year"`: each fold holds out a group of consecutive years (`n_splits` groups) |
+| `year_start_month` | `1` | Month a year starts in, e.g. `7` for July–June years |
+| `year_gap` | `0` | Years either side of a test group left out of training |
+| `space_time` | `False` | With `store.coords`: test one spatial fold in one year group, train without both (up to `n_splits²` folds) |
+
 ## Supported models
 
 **Classifiers** — LogisticRegression, GaussianNB, KNeighborsClassifier, RandomForestClassifier, GradientBoostingClassifier, HistGradientBoostingClassifier, SVC, ExtraTreesClassifier, BaggingClassifier, AdaBoostClassifier, LGBMClassifier\*, CatBoostClassifier\*, XGBClassifier\*
@@ -166,9 +180,11 @@ result.best_model_name            # winning model
 result.best_stage                 # "default" | "reduced" | "optimized"
 result.best_feature_stage         # "default" | "reduced" — feature store used by build_final_model()
 result.y_transform                # winning y-transform (regression only)
-result.cv_type                    # "spatial" | "random" — set from store.coords
-result.cv_warnings                # failed folds and [metric], [ranking], [selection], [transform], [holdout] flags
+result.cv_type                    # "spatial" | "random" | "year" | "space_time" — from store.coords / cv_groups
+result.cv_warnings                # failed folds and [metric], [ranking], [selection], [transform], [skill], [holdout] flags
 result.ranking_robustness()       # paired-fold ties and per-metric ranks of the selection
+result.oof_skill()                # classification: pooled OOF Brier and Brier skill over prevalence
+result.fold_summary()             # rows / rarer-class (or non-zero) rows per fold, and the space-time cell each holds out
 result.step1_agg_df               # per-model mean/std metrics from step 1
 result.features_reduced           # PipelineData after feature selection
 result.selector.importance_summary()  # SHAP importances as a DataFrame

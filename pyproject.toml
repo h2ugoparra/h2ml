@@ -1,7 +1,7 @@
 [project]
 name = "h2ml"
-version = "0.4.2"
-description = "4-step AutoML pipeline for tabular data: model screening, SHAP feature selection, and Optuna HPO"
+version = "0.5.0"
+description = "4-step AutoML pipeline for spatial and spatio-temporal tabular data: model screening, SHAP feature selection, Optuna HPO, and spatial validation"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }

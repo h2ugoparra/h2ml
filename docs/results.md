@@ -21,11 +21,11 @@ result.best_stage             # "default" | "reduced" | "optimized"
 result.best_feature_stage     # "default" | "reduced" (never "optimized")
 result.best_params            # HPO overrides on top of best_base_estimator ({} or fixed-only if step 4 skipped)
 result.y_transform            # winning y-transform (regression only, or None)
-result.cv_type                # "spatial" | "random"
+result.cv_type                # "spatial" | "random" | "year" | "space_time"
 result.spatial_cv_metric      # "euclidean" | "haversine" — forwarded from config
 result.time_bin_resolution    # "month" | "season" — forwarded from config
 result.cv_warnings            # list[str] — failed CV folds, [metric], [ranking], [selection],
-                              # [transform] and [holdout] flags, prefer_reduced_on_tie switches
+                              # [transform], [skill] and [holdout] flags, prefer_reduced_on_tie switches
                               # (see "Warnings in cv_warnings" below)
 result.metric                 # short metric name, e.g. "AUC"
 ```
@@ -39,7 +39,8 @@ result.ranking_robustness(step=1)  # models × transforms on all features
 
 One row per candidate. `Winner_Gap` is the mean per-fold difference to the winner
 (positive = winner better), paired on shared folds so fold difficulty cancels;
-`Gap_SE` is its Nadeau–Bengio corrected standard error. `Indistinguishable` marks
+`Gap_SE` is its Nadeau–Bengio corrected standard error (under `cv_groups` it uses the
+measured test/train fold-size ratio instead of `1/(k−1)`). `Indistinguishable` marks
 candidates within one SE of the winner — a heuristic tie, not a significance test.
 A negative `Winner_Gap` is always flagged: the candidate has the better fold mean, but
 the winner has the better pooled score (regression) or the fold-spread penalty counted
@@ -51,6 +52,44 @@ winner. The winner's own row reads gap 0, `Gap_SE` NaN, `Folds_Won` 0.
 `Is_Flat` marks candidates with no prediction spread, which `Is_Winner` skips unless all
 are flat. `Is_Winner` marks the selection's winner — the candidate *before* any
 `prefer_reduced_on_tie` switch, so it can differ from `result.best_stage`.
+
+## Probability skill
+
+```python
+result.oof_skill()   # {"OOF_Brier": …, "OOF_BSS": …, "OOF_BSS_overall": …}; None for regression/multiclass
+```
+
+A raw Brier score depends on prevalence: predicting the prevalence p everywhere scores
+p(1 − p), 0.032 at 3% but 0.21 at 30%. So it cannot say whether a classifier learned
+anything, nor be compared across targets. The Brier skill score
+BSS = 1 − Brier / Brier_reference can: 1 is perfect, 0 no better than the reference,
+below 0 worse. Both use the pooled out-of-fold probabilities of the selected configuration.
+
+| Key | Reference | Use it to |
+|---|---|---|
+| `OOF_Brier` | — | (raw score, pooled over all out-of-fold rows) |
+| `OOF_BSS` | each fold's training prevalence, predicted on its test rows — the no-feature model under the same CV | judge whether the model has any skill (≤ 0: none, flagged `[skill]`), compare targets or metrics |
+| `OOF_BSS_overall` | the prevalence of all out-of-fold rows | compare CV designs on one target: it doesn't depend on the fold layout, while per-fold references score worse when folds differ in prevalence (spatial, space-time), which flatters `OOF_BSS` there |
+
+Class weighting inflates probabilities on purpose, so a weighted winner (often under AUC,
+AUCPR or F1) can rank rows well and still score below 0. For probability maps, use a model
+selected on Brier or LogLoss without weighting. `multi_metric`'s `runs_df` carries the
+three columns for every metric.
+
+## Fold make-up
+
+```python
+result.fold_summary()   # one row per fold of the selected configuration
+```
+
+`Test_rows`/`Train_rows` on each side of every fold, and the rows its score depends on:
+`Test_rarer`/`Train_rarer` for classification (the rarer class — presences for most
+targets, absences when presences are the majority) or `Test_nonzero`/`Train_nonzero` for
+regression (non-zero rows, whatever their share). Then `Single_class` for classification (AUC is undefined on such a fold), and under
+spatial, year-grouped or space-time CV the `Spatial_fold`, `Year_group`, `Years` (of the
+test rows) and `Group_years` each fold holds out. Small or near-empty folds are the usual
+reason fold scores spread widely. For space-time CV,
+[`plot_space_time_cells`](spatial_cv.md#year-grouped-and-space-time-cv) draws it as a grid.
 
 ## Warnings in `cv_warnings`
 
@@ -67,6 +106,7 @@ Each is also logged when it is raised.
 | `step 3: prefer_reduced_on_tie →` | *(info log)* | step 3 | The tie-break switched the selection to a reduced-feature candidate |
 | `[selection]` | `[CV]` (end of `run()`) | steps 1, 3, 4 | Constant-prediction candidates were excluded (noting if one would have won), every candidate is constant, tuning produced a constant model and was rejected, or no Optuna trial completed (all pruned or failed) so the untuned parameters were kept |
 | `[transform]` | `[CV]` (end of `run()`) | after step 3 or 4 | A log or sqrt-family winner's out-of-fold total is more than 20% from the observed total. See [`mean_correction`](guides/transforms.md#predicted-totals-and-mean_correction) |
+| `[skill]` | `[CV]` (end of `run()`) | after step 3 or 4 | Classification: the winner's out-of-fold probabilities do no better than each fold's training prevalence (`OOF_BSS` ≤ 0). See [Probability skill](#probability-skill) |
 | `[holdout]` | `[CV]` (end of `run()`) | run start; after step 3 or 4 | At the start: the holdout was dropped by `holdout_min_minority`, too few rows, a size far from `holdout_frac`, and for regression too few non-zero rows or a distribution far from the dev rows. After scoring: the holdout score is worse than the CV score by more than 2 fold SDs — the CV estimate is likely optimistic, or the holdout rows differ from the dev rows. Classification: also when the holdout holds fewer than 20 rows of its rarest class, so its score and conformal calibration are unreliable |
 
 ## Per-step data
@@ -89,7 +129,7 @@ ranks on by default. Read it, not `<metric>_Test_Mean`, to see why a candidate w
 result.features               # PipelineData — full feature set (dev rows only with a holdout)
 result.features_reduced       # PipelineData — after step 2 selection
 result.selector               # FeatureSelector (fitted)
-result.selector.importance_summary()   # SHAP importances as DataFrame
+result.selector.importance_summary()   # SHAP importances as DataFrame (+ removed_by: correlated / vif / low_importance)
 result.selector.selected_features_    # list[str]
 result.selector.removed_features      # list[str]
 result.features.to_frame()            # the feature matrix as a DataFrame
@@ -106,6 +146,7 @@ from h2ml.features.correlation import (
     remove_correlated_features,    # (X_df, importance, corr_threshold) → kept features, by rank
     variance_inflation_factors,    # (X_df) → VIF per column
     remove_high_vif_features,      # (X_df, features, max_vif) → kept features
+    remove_low_importance_features,  # (features, importance, min_share) → kept features
 )
 importance = result.selector.feature_importance_    # mean |SHAP| per feature, ranked
 kept = remove_correlated_features(result.features.to_frame(), importance, corr_threshold=0.8)

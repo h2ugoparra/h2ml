@@ -33,7 +33,8 @@ cv_diagnostics(result.best_cv_result, save_path="plots/diagnostics.png")
 ```python
 from h2ml.plots.plots import shap_importance, shap_summary_plot, shap_dependence
 
-# Horizontal bar chart — mean absolute SHAP per feature
+# Horizontal bar chart — mean absolute SHAP per feature; selected features in blue,
+# removed ones coloured by the step-2 filter that dropped them (correlated, VIF, low contribution)
 shap_importance(result.selector, save_path="plots/shap_bar.png")
 
 # Beeswarm — direction and magnitude per sample for the final best model
@@ -63,7 +64,8 @@ plot_spatial_blocks(result.splitter, save_path="plots/blocks.png")
 coords are longitude and latitude. The defaults assume `[lat, lon]` coords; if you
 built them as `np.column_stack([lon, lat])`, pass `lon_col=0, lat_col=1`.
 
-Only available when `result.cv_type == "spatial"`.
+Only available when `result.cv_type == "spatial"`. Under `"space_time"`, plot the
+spatial axis with `result.splitter.spatial.plot()`; `"year"` folds have no map.
 
 `result.splitter` is saved with the result, so it is available after
 `PipelineResult.load()`. Results saved by h2ml 0.4.1 or earlier load with
@@ -85,6 +87,7 @@ splitter = build_splitter(
     X=dev.X,
     y=dev.y,
     spatial=config.spatial_cv,
+    times=dev.times,   # needed with cv_groups
 )
 splitter.plot()
 ```

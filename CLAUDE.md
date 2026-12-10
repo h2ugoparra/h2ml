@@ -34,6 +34,8 @@ CrossValidator (pipeline/cv.py)              → joblib.Parallel over models; sc
 FeatureSelector (features/selector.py)       → shap_importance.py + correlation.py
 SpatialBlockSplitter / SPCVSplitter          → activated when store.coords is set; built once in step 1
   (features/spatial_cv.py)
+YearGroupSplitter / SpaceTimeSplitter        → cv_groups="year" (+ space_time); space-time training sets leave rows
+  (features/spatial_cv.py)                     out, so code must use each fold's train_idx, not "rows outside the test fold"
 FinalModel (pipeline/final_model.py)         → predict/predict_proba + optional ConformalCalibration
                                                or LocalConformalCalibration (space-time block-local);
                                                area_of_applicability() via ApplicabilityDomain
@@ -49,6 +51,8 @@ multi_metric (pipeline/multi_metric.py)      → pipeline per selection metric (
                                                per class weighting and steps 2–3 per step-1 winner via the split
                                                _cv_step*/_select_step*/_tune_step4 halves → MultiMetricResult
                                                (runs_df, results, save/load); models deep-copied per metric
+skill / folds (evaluation/skill.py, folds.py) → oof_skill() (Brier skill over prevalence; [skill] warning, multi_metric
+                                               runs_df columns) / fold_summary() (per-fold make-up; plot_space_time_cells)
 ranking (evaluation/ranking.py)              → ranking_robustness() / ranking_warnings(): paired-fold + cross-metric
                                                robustness of a selection; drives prefer_reduced_on_tie
 
@@ -84,6 +88,7 @@ result = pipeline.run_step4_only(result)    # re-run HPO only (needs above + bes
 | `n_jobs` | `-1` | Worker processes for parallel CV in steps 1 and 3 and for chunked model-agnostic SHAP in step 2; must be non-zero |
 | `corr_threshold` | `0.7` | Drop feature if it exceeds this in any of Pearson, Spearman, or Kendall with a retained feature |
 | `max_vif` | `None` | Step 2: after the correlation filter, iteratively drop the lowest-SHAP-ranked feature with VIF > max_vif (catches multicollinearity pairwise correlation misses); None skips |
+| `min_importance_share` | `None` | Step 2: after the correlation/VIF filters, drop features whose mean \|SHAP\| is below this share (0–1) of the total over retained features (renormalised, single pass; `min_features` still applies); None skips |
 | `min_features` | `1` | Minimum features retained after correlation filter |
 | `n_trials` | `50` | Optuna trials in step 4 |
 | `opt_n_splits` | `3` | Folds used during Optuna (trials train on smaller folds than step-4 acceptance CV; set = `n_splits` to match, at higher cost) |
@@ -96,7 +101,7 @@ result = pipeline.run_step4_only(result)    # re-run HPO only (needs above + bes
 | `holdout_frac` | `0.0` | Rows set aside before step 1, scored once on the final config (`result.holdout_df`); steps run on the rest. Conformal then uses holdout residuals and local conformal is skipped |
 | `holdout_strategy` | `"auto"` | `"auto"` (whole spatial blocks drawn at random up to `holdout_frac` if coords, else random/stratified), `"random"`, `"time"` (latest rows by `store.times`) |
 | `holdout_refit` | `"dev"` | `build_final_model` fits on `"dev"` rows only, or `"all"` (dev + holdout) |
-| `holdout_min_minority` | `None` | Drop the holdout (as `holdout_frac=0`) when the drawn split holds fewer rarest-class (classification) or non-zero (regression) rows; `[holdout] Holdout dropped` in `cv_warnings` |
+| `holdout_min_minority` | `None` | Drop the holdout (as `holdout_frac=0`) when the drawn split holds fewer rows of any class (classification) or non-zero rows (regression); `[holdout] Holdout dropped` in `cv_warnings` |
 | `spatial_cv_method` | `"spcv"` | Spatial CV strategy: `"block"` or `"spcv"` (ignored when `store.coords` is `None`) |
 | `spatial_cv_metric` | `"euclidean"` | Distance metric: `"euclidean"` or `"haversine"` |
 | `time_bin_resolution` | `"month"` | Temporal bin granularity for local conformal calibration (not used by CV): `"month"` or `"season"` |
@@ -106,6 +111,10 @@ result = pipeline.run_step4_only(result)    # re-run HPO only (needs above + bes
 | `exact_max_samples` | `5_000` | Sample threshold for exact vs. approximate AHC |
 | `knn_neighbors` | `15` | k for k-NN connectivity graph in approximate AHC |
 | `spcv_use_target` | `True` | Include the target view in SPCV CV fold assignment; holdouts and `nested_cv` outer folds never use it |
+| `cv_groups` | `None` | `"year"`: folds hold out `n_splits` groups of consecutive years (`YearGroupSplitter`, needs `store.times`); takes precedence over spatial folds; `"auto"` holdout → `"time"`, cut at whole years |
+| `year_start_month` | `1` | Month (1–12) a year starts in for `cv_groups` |
+| `year_gap` | `0` | Years either side of a test year group dropped from its training rows |
+| `space_time` | `False` | With `cv_groups` + coords: fold = one spatial fold × one year group, training excludes both (`SpaceTimeSplitter`); up to `n_splits²` folds, so selection uses `splitter.get_n_splits()`, not `n_splits` |
 
 ## PipelineResult
 
@@ -116,10 +125,15 @@ result.summary(metric=None, ascending=False)   # combined agg DataFrame across a
 result.build_final_model()                      # refit on full training set → FinalModel
 result.save(path) / PipelineResult.load(path)  # serialise/reload
 result.ranking_robustness(step=None)            # paired-fold gaps/ties + per-metric ranks (step 3 if run, else 1)
+result.oof_skill()                              # binary clf: OOF_Brier, OOF_BSS (vs per-fold train prevalence),
+                                                # OOF_BSS_overall (vs overall prevalence; for comparing CV designs)
+result.fold_summary()                           # per fold: rows, Test/Train_rarer (clf) or _nonzero (reg), Single_class,
+                                                # spatial fold/years held out
 # cv_warnings also carries advisory [metric] (step 1) and [ranking] (steps 1 & 3) flags;
 # Is_Winner in ranking_robustness is the selection's winner before prefer_reduced_on_tie;
 # [selection] flags constant-prediction candidates, which selection excludes unless all are flat;
-# [transform] flags a log/sqrt winner whose OOF total is more than 20% from the observed total
+# [transform] flags a log/sqrt winner whose OOF total is more than 20% from the observed total;
+# [skill] flags a classifier whose OOF probabilities don't beat each fold's training prevalence (OOF_BSS <= 0)
 
 # FinalModel conformal prediction
 model.predict_interval(X, alpha)  # regression; alpha=0.10 → 90% coverage

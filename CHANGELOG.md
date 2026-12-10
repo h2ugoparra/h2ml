@@ -2,7 +2,56 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [0.5.0] - 2026-12-10
+
+### Added
+
+- Year-grouped CV: `PipelineConfig(cv_groups="year")` holds out whole years, cut into
+  `n_splits` groups of consecutive years (`YearGroupSplitter`). `year_start_month` sets
+  the month a year starts in, and `year_gap` leaves the years next to a test group out
+  of its training rows. Requires `store.times`.
+- Space-time CV: `space_time=True` (with `cv_groups` and `store.coords`) tests one spatial
+  fold in one year group and trains without both (`SpaceTimeSplitter`,
+  leave-location-and-time-out), giving up to `n_splits²` folds.
+- With `cv_groups`, `holdout_strategy="auto"` resolves to `"time"`, and a time holdout
+  takes whole years. `result.cv_type` can be `"year"` or `"space_time"`.
+- `PipelineResult.oof_skill()`: pooled out-of-fold Brier score of a binary classifier and its
+  Brier skill over each fold's training prevalence (`OOF_BSS`) and over the overall
+  prevalence (`OOF_BSS_overall`, for comparing CV designs). A new `[skill]` warning flags a
+  winner with `OOF_BSS` ≤ 0, and `multi_metric`'s `runs_df` carries the three columns.
+- `PipelineResult.fold_summary()`: rows per fold and the rows its score depends on —
+  `Test_rarer`/`Train_rarer` (classification: the rarer class) or
+  `Test_nonzero`/`Train_nonzero` (regression: non-zero rows) —, single-class test folds,
+  and the spatial fold and years each fold holds out. `plot_space_time_cells` draws a
+  space-time run's summary as a spatial fold × year group grid.
+- Step 2 can drop low-contribution features: `PipelineConfig(min_importance_share=...)`
+  removes, after the correlation and VIF filters, features whose mean |SHAP| is below
+  that share (0–1) of the total over the retained features (renormalised, single pass;
+  `min_features` still applies). Also available as `remove_low_importance_features`.
+- `FeatureSelector.importance_summary()` has a `removed_by` column naming the step-2
+  filter that dropped each feature (`correlated`, `vif` or `low_importance`), and
+  `shap_importance` colours removed bars by it.
+
+### Changed
+
+- Selection, `[selection]` and `[ranking]` warnings use the splitter's actual fold count
+  instead of `n_splits`; failed-fold warnings count a model's own folds.
+- For year-grouped CV, `ranking_robustness()` uses the measured test/train fold-size
+  ratio in the Nadeau–Bengio SE (`fold_size_ratio`) instead of `1/(k−1)`. Other
+  designs are unchanged.
+- The area of applicability measures each training row against its fold's actual
+  training rows (`build_applicability_domain(train_rows=...)`); unchanged for splitters
+  that train on every row outside the fold.
+- `[holdout]` warnings and `HoldoutTooThin` messages name the rows they count
+  ("rows of its scarcest class" or "non-zero rows") instead of "minority" rows.
+- The README, docs home page and package description now say h2ml is built for spatial
+  and spatio-temporal modelling; it still runs as general tabular AutoML without
+  coordinates.
+
+### Fixed
+
+- `plot_spatial_blocks` draws about ten colorbar ticks instead of one per block above
+  20 blocks, so SPCV runs with many blocks stay readable.
 
 ## [0.4.2] - 2026-11-11
 

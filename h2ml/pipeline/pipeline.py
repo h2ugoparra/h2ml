@@ -25,6 +25,7 @@ from h2ml.core.base import TaskType
 from h2ml.core.feature_store import PipelineData
 from h2ml.core.spatial_config import SpatialCVConfig
 from h2ml.core.step import ModelWrapper
+from h2ml.evaluation.folds import fold_summary
 from h2ml.evaluation.metrics import (
     # Metric metadata (short name → agg column, minimise direction) — used by
     # PipelineConfig.metric_col / minimize_metric.
@@ -38,7 +39,14 @@ from h2ml.evaluation.metrics import (
     select_best,
     selection_col,
 )
-from h2ml.evaluation.ranking import KEY_COLS, flat_warnings, ranking_robustness, ranking_warnings
+from h2ml.evaluation.ranking import (
+    KEY_COLS,
+    flat_warnings,
+    fold_size_ratio,
+    ranking_robustness,
+    ranking_warnings,
+)
+from h2ml.evaluation.skill import oof_skill
 from h2ml.features.selector import FeatureSelector
 from h2ml.features.spatial_cv import BlockGroupSplitter
 from h2ml.optimization.optimizer import run_study
@@ -73,6 +81,9 @@ TAIL_SSD_SHARE = 0.5
 # Relative gap between the predicted and observed OOF totals above which a log/sqrt winner
 # gets a [transform] warning.
 MAX_TOTAL_MISS = 0.20
+# Out-of-fold Brier skill (OOF_BSS) at or below which a classification winner gets a [skill]
+# warning: its probabilities are no better than predicting each fold's training prevalence.
+MIN_OOF_BSS = 0.0
 
 
 @dataclass
@@ -115,6 +126,11 @@ class PipelineConfig:
                              combinations of several retained ones, which pairwise
                              correlations miss. Must be > 1 (5 or 10 are common). None
                              skips it. Default: None.
+        min_importance_share: (Step 2) After the correlation and VIF filters, drop
+                             features whose mean |SHAP| is below this share of the total
+                             over the retained features (e.g. 0.01 = 1%). Relative, so
+                             independent of the SHAP output scale; min_features still
+                             applies. Must be in (0, 1). None skips it. Default: None.
 
         n_trials:            (Step 4) Total Optuna trials budget. Each trial evaluates
                              one hyperparameter configuration using opt_n_splits-fold
@@ -162,6 +178,24 @@ class PipelineConfig:
                              False assigns folds from location and covariates alone, so
                              targets on the same rows and X share folds. Holdouts and
                              nested_cv outer folds never use the target. Default: True.
+        cv_groups:           "year" — each CV fold holds out whole years: the years are
+                             cut into n_splits groups of consecutive years with row counts
+                             as even as possible (n_splits = number of years gives
+                             leave-one-year-out). Takes precedence over spatial folds;
+                             requires store.times. The "auto" holdout becomes "time", cut
+                             at whole years. None — spatial or random folds. Default: None.
+        year_start_month:    Month (1–12) a year starts in for cv_groups, e.g. 7 for
+                             July–June years, so a season spanning the new year stays in one
+                             year. Default: 1.
+        year_gap:            Years either side of a test year group left out of its
+                             training rows, against leakage from neighbouring years.
+                             Default: 0.
+        space_time:          With cv_groups="year" and store.coords, each fold tests one
+                             spatial fold in one year group and trains without both
+                             (leave-location-and-time-out). Gives up to n_splits² folds,
+                             each training on about ((n_splits-1)/n_splits)² of the rows, so
+                             scores are pessimistic; n_splits=3 keeps it near the default
+                             cost. Default: False.
 
         handle_imbalance:    (Classification only) Inject class_weight="balanced" into
                              every model whose registry entry has
@@ -214,12 +248,13 @@ class PipelineConfig:
                              rows; more data, but both are then approximate.
                              Default: "dev".
         holdout_min_minority: Drop the holdout, and run as if holdout_frac=0, when it would
-                             hold fewer rows than this of its rarest class (classification)
-                             or of non-zero rows (regression). Its rows then return to the
-                             dev set, conformal calibration uses CV residuals, and a
-                             [holdout] warning records it. The count is taken on the actual
-                             split, so spatial blocks are counted as drawn. None — always
-                             keep the holdout. Default: None.
+                             hold fewer rows than this of any class — in practice its
+                             scarcest one — (classification) or of non-zero rows
+                             (regression). Its rows then return to the dev set, conformal
+                             calibration uses CV residuals, and a [holdout] warning records
+                             it. The count is taken on the actual split, so spatial blocks
+                             are counted as drawn. None — always keep the holdout.
+                             Default: None.
     """
 
     task_type: TaskType | str = TaskType.CLASSIFICATION
@@ -228,6 +263,7 @@ class PipelineConfig:
     opt_n_splits: int = 3
     corr_threshold: float = 0.7
     max_vif: Optional[float] = None
+    min_importance_share: Optional[float] = None
     n_trials: int = 50
     random_state: int = 42
     verbose: bool = False
@@ -243,6 +279,10 @@ class PipelineConfig:
     exact_max_samples: int = 5_000
     knn_neighbors: int = 15
     spcv_use_target: bool = True
+    cv_groups: Optional[Literal["year"]] = None
+    year_start_month: int = 1
+    year_gap: int = 0
+    space_time: bool = False
     handle_imbalance: bool | Literal["auto"] = False
     prefer_reduced_on_tie: bool = False
     select_features_in_folds: bool = False
@@ -282,6 +322,8 @@ class PipelineConfig:
             raise ValueError(f"corr_threshold must be in (0, 1], got {self.corr_threshold}")
         if self.max_vif is not None and self.max_vif <= 1:
             raise ValueError(f"max_vif must be > 1, got {self.max_vif}")
+        if self.min_importance_share is not None and not 0 < self.min_importance_share < 1:
+            raise ValueError(f"min_importance_share must be in (0, 1), got {self.min_importance_share}")
         if self.n_trials < 1:
             raise ValueError(f"n_trials must be >= 1, got {self.n_trials}")
         if self.min_features < 1:
@@ -294,6 +336,14 @@ class PipelineConfig:
             raise ValueError("n_jobs must be non-zero (-1 uses all cores), got 0")
         if self.spatial_cv_method not in ("block", "spcv"):
             raise ValueError(f"spatial_cv_method must be 'block' or 'spcv', got {self.spatial_cv_method!r}")
+        if self.cv_groups not in (None, "year"):
+            raise ValueError(f"cv_groups must be None or 'year', got {self.cv_groups!r}")
+        if not 1 <= self.year_start_month <= 12:
+            raise ValueError(f"year_start_month must be in 1–12, got {self.year_start_month}")
+        if isinstance(self.year_gap, bool) or not isinstance(self.year_gap, int) or self.year_gap < 0:
+            raise ValueError(f"year_gap must be an int >= 0, got {self.year_gap!r}")
+        if self.space_time and self.cv_groups is None:
+            raise ValueError("space_time=True requires cv_groups='year'.")
         if not (isinstance(self.handle_imbalance, bool) or self.handle_imbalance == "auto"):
             raise ValueError(f"handle_imbalance must be True, False or 'auto', got {self.handle_imbalance!r}")
         if self.selection_scoring not in SELECTION_SCORINGS:
@@ -337,6 +387,10 @@ class PipelineConfig:
             exact_max_samples=self.exact_max_samples,
             knn_neighbors=self.knn_neighbors,
             use_target=self.spcv_use_target,
+            cv_groups=self.cv_groups,
+            year_start_month=self.year_start_month,
+            year_gap=self.year_gap,
+            space_time=self.space_time,
         )
 
 
@@ -384,7 +438,8 @@ class PipelineResult:
         step3_cv_result:      Raw step-3 CVResults.
         step4_cv_result:      Raw step-4 CVResult.
         y_transform:          Winning y-transform name (set when run() sweeps transforms).
-        cv_type:              "spatial" when store.coords was set, else "random".
+        cv_type:              "space_time" or "year" when config.cv_groups was set, else
+                              "spatial" when store.coords was set, else "random".
         spatial_cv_metric:    Distance metric forwarded from PipelineConfig; used by
                               build_final_model to build LocalConformalCalibration.
         time_bin_resolution:  Temporal bin resolution forwarded from PipelineConfig.
@@ -590,7 +645,52 @@ class PipelineResult:
         fold_df = self.step1_fold_df
         if step == 3:
             fold_df = pd.concat([self.step1_fold_df, self.step3_fold_df], ignore_index=True)
-        return ranking_robustness(fold_df, self.metric, selection_scoring=self.selection_scoring)
+        return ranking_robustness(
+            fold_df, self.metric, selection_scoring=self.selection_scoring, test_train_ratio=self.test_train_ratio()
+        )
+
+    def oof_skill(self) -> Optional[dict[str, float]]:
+        """
+        Pooled out-of-fold Brier score of the selected configuration and its skill over
+        prevalence-only references: OOF_Brier, OOF_BSS (over each fold's training
+        prevalence; ≤ 0 means no skill) and OOF_BSS_overall (over the overall prevalence;
+        use it to compare CV designs). See h2ml.evaluation.skill.oof_skill.
+
+        Returns:
+            The three scores; None for regression, multiclass, or before any CV has run.
+        """
+        cv = self.best_cv_result
+        if cv is None or self.features is None or self.features.y is None:
+            return None
+        return oof_skill(cv, self.features.y)
+
+    def fold_summary(self) -> pd.DataFrame:
+        """
+        One row per CV fold of the selected configuration: rows and rarer-class
+        (classification) or non-zero (regression) rows on each side, Single_class
+        (classification), and which spatial fold and years each fold holds out under
+        spatial, year-grouped or space-time CV. See
+        h2ml.evaluation.folds.fold_summary for the columns.
+
+        Raises:
+            ValueError: Before any CV has run.
+        """
+        cv = self.best_cv_result
+        if cv is None or self.features is None or self.features.y is None:
+            raise ValueError("No CV has run on this result.")
+        task_type = TaskType.CLASSIFICATION if cv.folds[0].y_prob_test is not None else TaskType.REGRESSION
+        return fold_summary(self.splitter, cv, self.features.y, task_type)
+
+    def test_train_ratio(self) -> Optional[float]:
+        """
+        Mean test-fold over mean training-fold size, for the Nadeau–Bengio SE in
+        ranking_robustness. Measured only for year-grouped CV, where uneven year groups
+        and space-time's left-out rows move it away from the 1/(k-1) default; None
+        (the default) otherwise.
+        """
+        if self.cv_type not in ("year", "space_time") or self.splitter is None or self.features is None:
+            return None
+        return fold_size_ratio(self.splitter, self.features.n_samples)
 
     def build_final_model(self) -> "FinalModel":
         """
@@ -909,10 +1009,6 @@ class H2MLPipeline:
         """
         assert result.features is not None, "result.features must be set before step 1."
         n_transforms = len(transform_stores) if transform_stores else 1
-        self._log(
-            f"Step 1 — {self.config.n_splits}-fold CV {len(self.models)} models × {n_transforms} transform(s) "
-            f"on all features → select best"
-        )
 
         stores = transform_stores or {"": result.features}
         all_fold_dfs: list[pd.DataFrame] = []
@@ -928,6 +1024,11 @@ class H2MLPipeline:
             y=first_store.y,
             coords=first_store.coords,
             spatial=self.config.spatial_cv,
+            times=first_store.times,
+        )
+        self._log(
+            f"Step 1 — {self._n_folds(result)}-fold CV {len(self.models)} models × {n_transforms} transform(s) "
+            f"on all features → select best"
         )
 
         # Pre-compute StandardScaler fold arrays once — X is identical across all
@@ -1012,7 +1113,7 @@ class H2MLPipeline:
             result.step1_agg_df,
             metric=selection_col(self.config.metric, result.selection_scoring),
             minimize=self.config.minimize_metric,
-            n_folds=self.config.n_splits,
+            n_folds=self._n_folds(result),
             fold_df=result.step1_fold_df,
         )
         result.cv_warnings.extend(self._flat_warnings(result, result.step1_agg_df, result.step1_fold_df))
@@ -1025,7 +1126,11 @@ class H2MLPipeline:
         self._record_best_estimator(result)
         result.metric = self.config.metric
         robust_df = ranking_robustness(
-            result.step1_fold_df, self.config.metric, self.config.n_splits, result.selection_scoring
+            result.step1_fold_df,
+            self.config.metric,
+            self._n_folds(result),
+            result.selection_scoring,
+            test_train_ratio=result.test_train_ratio(),
         )
         result.cv_warnings.extend(self._check_ranking_robustness(robust_df, step=1))
 
@@ -1080,7 +1185,7 @@ class H2MLPipeline:
         assert result.selector is not None, "selector must be set before step 3."
         n_features = result.features_reduced.n_features
         self._log(
-            f"Step 3 — {self.config.n_splits}-fold CV {len(self.models)} models"
+            f"Step 3 — {self._n_folds(result)}-fold CV {len(self.models)} models"
             + (f" | transform={result.y_transform}" if result.y_transform else "")
             + f" on {n_features} reduced features → select best stage"
         )
@@ -1135,12 +1240,16 @@ class H2MLPipeline:
             all_stages_agg,
             metric=score_col,
             minimize=self.config.minimize_metric,
-            n_folds=self.config.n_splits,
+            n_folds=self._n_folds(result),
             fold_df=both_stages_fold_df,
         )
         result.cv_warnings.extend(self._flat_warnings(result, all_stages_agg, both_stages_fold_df))
         robust_df = ranking_robustness(
-            both_stages_fold_df, self.config.metric, self.config.n_splits, result.selection_scoring
+            both_stages_fold_df,
+            self.config.metric,
+            self._n_folds(result),
+            result.selection_scoring,
+            test_train_ratio=result.test_train_ratio(),
         )
         result.cv_warnings.extend(self._check_ranking_robustness(robust_df, step=3))
         best_row = best["row"]
@@ -1238,7 +1347,7 @@ class H2MLPipeline:
             y_true=y_true,
             inverse_fn=inverse_fn,
             train_target_fn=train_target_fn,
-            _splitter=result.splitter if store_for_opt.coords is not None else None,
+            _splitter=result.splitter if self._grouped_cv(store_for_opt) else None,
             estimator=best_model.estimator,
             requires_scaling=best_model.requires_scaling,
             selection_scoring=result.selection_scoring,
@@ -1458,7 +1567,22 @@ class H2MLPipeline:
             y=store.y,
             coords=store.coords,
             spatial=self.config.spatial_cv,
+            times=store.times,
         )
+
+    def _grouped_cv(self, store: PipelineData) -> bool:
+        """True when CV folds hold out groups (spatial blocks or years), not random rows."""
+        return store.coords is not None or self.config.cv_groups is not None
+
+    def _n_folds(self, result: PipelineResult) -> int:
+        """CV folds behind the step-1/3 scores: up to n_splits² under space_time."""
+        return result.splitter.get_n_splits() if result.splitter is not None else self.config.n_splits
+
+    def _cv_type(self, store: PipelineData) -> str:
+        """Label of the CV design: "space_time", "year", "spatial" or "random"."""
+        if self.config.cv_groups is not None:
+            return "space_time" if self.config.space_time else self.config.cv_groups
+        return "spatial" if store.coords is not None else "random"
 
     @staticmethod
     def _all_flat(result: PipelineResult) -> bool:
@@ -1482,6 +1606,7 @@ class H2MLPipeline:
             train_target_fn=get_train_target_fn(store.y_transform),
             n_jobs=self.config.n_jobs,
             max_vif=self.config.max_vif,
+            min_importance_share=self.config.min_importance_share,
             keep_all=keep_all,
             _splitter=splitter,
         )
@@ -1492,9 +1617,12 @@ class H2MLPipeline:
 
         Spatial runs split each training fold along the outer splitter's blocks
         (BlockGroupSplitter), so the inner OOF SHAP folds stay spatially separated;
-        otherwise the selector's own stratified/plain KFold is used.
+        year-grouped runs split it along year groups the same way; otherwise the
+        selector's own stratified/plain KFold is used.
         """
         block_ids = getattr(result.splitter, "block_id_", None)
+        if block_ids is None:
+            block_ids = getattr(result.splitter, "group_id_", None)
         fold_sets: list[list[str]] = []
         for k, (train_idx, _) in enumerate(result.splitter.split(store.X, store.y)):
             inner = None
@@ -1536,7 +1664,7 @@ class H2MLPipeline:
                 )
             except HoldoutTooThin as e:
                 is_clf = self.config.task_type == TaskType.CLASSIFICATION
-                kind = "rows of its rarest class" if is_clf else "non-zero rows"
+                kind = "rows of its scarcest class" if is_clf else "non-zero rows"
                 dropped_warning = (
                     f"[holdout] Holdout dropped: it would hold {e.n_minority} {kind} of {e.n_holdout}, below "
                     f"holdout_min_minority={e.min_minority}. Steps run on all rows and conformal uses CV residuals."
@@ -1565,7 +1693,7 @@ class H2MLPipeline:
         """Build a fresh PipelineResult seeded with store and CV metadata from config."""
         return PipelineResult(
             features=store,
-            cv_type="spatial" if store.coords is not None else "random",
+            cv_type=self._cv_type(store),
             spatial_cv_metric=self.config.spatial_cv_metric,
             time_bin_resolution=self.config.time_bin_resolution,
             class_weight_balanced=self._class_weight_active,
@@ -1575,9 +1703,32 @@ class H2MLPipeline:
         )
 
     def _finish(self, result: PipelineResult) -> PipelineResult:
-        """Checks that need the final configuration: its back-transformed totals, then the holdout."""
+        """Checks that need the final configuration: back-transformed totals, skill, then the holdout."""
         self._check_back_transform(result)
+        self._check_skill(result)
         return self._score_holdout(result)
+
+    def _check_skill(self, result: PipelineResult) -> None:
+        """
+        Add a [skill] warning when the selected classifier's out-of-fold probabilities do no
+        better than each fold's training prevalence (OOF_BSS ≤ MIN_OOF_BSS). Replaces any
+        earlier one, since resuming a run can change the winner.
+        """
+        result.cv_warnings = [w for w in result.cv_warnings if not w.startswith("[skill]")]
+        skill = result.oof_skill()
+        if skill is None or not skill["OOF_BSS"] <= MIN_OOF_BSS:
+            return
+        weighted = (
+            " Class weighting inflates probabilities on purpose; a model selected on Brier or LogLoss "
+            "without it gives the probability-accurate alternative."
+            if result.class_weight_balanced
+            else ""
+        )
+        result.cv_warnings.append(
+            f"[skill] {result.best_model_name}'s out-of-fold probabilities have no skill over predicting "
+            f"each fold's training prevalence (OOF_BSS = {skill['OOF_BSS']:.3f}; Brier {skill['OOF_Brier']:.4f}). "
+            f"Its probabilities and probability maps carry no more information than the prevalence.{weighted}"
+        )
 
     def _check_back_transform(self, result: PipelineResult) -> None:
         """
@@ -1687,6 +1838,10 @@ class H2MLPipeline:
             )
         if self.config.metric == "PoissonDev" and np.any(store.y < 0):
             raise ValueError("metric='PoissonDev' requires a non-negative target.")
+        if self.config.cv_groups is not None and store.times is None:
+            raise ValueError(f"cv_groups={self.config.cv_groups!r} requires store.times.")
+        if self.config.space_time and store.coords is None:
+            raise ValueError("space_time=True requires store.coords.")
         if len(set(store.feature_names)) < len(store.feature_names):
             from collections import Counter
 
@@ -1752,7 +1907,8 @@ class H2MLPipeline:
     def _collect_cv_warnings(self, cv_results: list[CVResult]) -> list[str]:
         """Return warning strings for any models that had failed folds."""
         return [
-            f"{r.model_name}: {len(r.failed_folds)}/{self.config.n_splits} fold(s) failed (fold IDs: {r.failed_folds})"
+            f"{r.model_name}: {len(r.failed_folds)}/{len(r.folds) + len(r.failed_folds)} fold(s) failed "
+            f"(fold IDs: {r.failed_folds})"
             for r in cv_results
             if r.failed_folds
         ]
@@ -1841,7 +1997,7 @@ class H2MLPipeline:
 
     def _flat_warnings(self, result: PipelineResult, agg_df: pd.DataFrame, fold_df: pd.DataFrame) -> list[str]:
         """[selection] warnings for the candidates behind one selection."""
-        return flat_warnings(agg_df, self.config.metric, result.selection_scoring, self.config.n_splits, fold_df)
+        return flat_warnings(agg_df, self.config.metric, result.selection_scoring, self._n_folds(result), fold_df)
 
     def _prefer_reduced_on_tie(
         self,

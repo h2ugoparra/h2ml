@@ -24,6 +24,14 @@
 
 ::: h2ml.evaluation.ranking.ranking_warnings
 
+## oof_skill
+
+::: h2ml.evaluation.skill.oof_skill
+
+## fold_summary
+
+::: h2ml.evaluation.folds.fold_summary
+
 ## compare_results
 
 ::: h2ml.evaluation.compare.compare_results

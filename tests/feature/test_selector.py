@@ -378,7 +378,7 @@ class TestInspectionHelpers:
 
     def test_importance_summary_columns(self, fitted_selector):
         df = fitted_selector.importance_summary()
-        assert set(df.columns) == {"feature", "importance", "selected"}
+        assert set(df.columns) == {"feature", "importance", "selected", "removed_by"}
 
     def test_importance_summary_selected_is_boolean(self, fitted_selector):
         df = fitted_selector.importance_summary()

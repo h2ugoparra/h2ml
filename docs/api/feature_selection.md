@@ -18,6 +18,10 @@ Step 2's selector and filters. See [Feature selection](../results.md#feature-sel
 
 ::: h2ml.features.correlation.remove_high_vif_features
 
+## remove_low_importance_features
+
+::: h2ml.features.correlation.remove_low_importance_features
+
 ## final_feature_names
 
 ::: h2ml.pipeline.nested.final_feature_names

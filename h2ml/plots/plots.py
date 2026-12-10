@@ -24,6 +24,7 @@ import pandas as pd
 import scipy.stats as stats
 import seaborn as sns
 from loguru import logger
+from matplotlib.ticker import MaxNLocator
 from sklearn.metrics import auc as sklearn_auc
 from sklearn.metrics import roc_auc_score, roc_curve
 
@@ -410,7 +411,8 @@ def shap_importance(
     """
     Horizontal bar chart of mean absolute SHAP feature importance.
 
-    Selected features are shown in blue; removed (correlated) features in grey.
+    Selected features are shown in blue; removed features are coloured by the step-2
+    filter that dropped them (correlation, VIF, or min_importance_share).
 
     Args:
         selector:   Fitted FeatureSelector.
@@ -424,7 +426,17 @@ def shap_importance(
         summary = summary.head(n_features)
 
     summary = summary.sort_values("importance")  # ascending for horizontal bar
-    colors = ["steelblue" if sel else "lightgrey" for sel in summary["selected"]]
+    if "removed_by" not in summary.columns:  # selector without recorded reasons
+        summary["removed_by"] = [None if sel else "removed" for sel in summary["selected"]]
+    categories = {
+        None: ("steelblue", "Selected"),
+        "correlated": ("lightgrey", "Removed (correlated)"),
+        "vif": ("darkgrey", "Removed (VIF)"),
+        "low_importance": ("#f2c18d", "Removed (low contribution)"),
+        "removed": ("lightgrey", "Removed"),
+    }
+    reasons = [None if sel else reason for sel, reason in zip(summary["selected"], summary["removed_by"], strict=True)]
+    colors = [categories[r][0] for r in reasons]
 
     fig_h = max(4, len(summary) * 0.35 + 1.5)
     fig, ax = plt.subplots(figsize=(9, fig_h))
@@ -437,8 +449,7 @@ def shap_importance(
     from matplotlib.patches import Patch
 
     legend_handles = [
-        Patch(color="steelblue", label="Selected"),
-        Patch(color="lightgrey", label="Removed (correlated)"),
+        Patch(color=color, label=label) for key, (color, label) in categories.items() if key in set(reasons)
     ]
     ax.legend(handles=legend_handles, loc="lower right", frameon=False)
 
@@ -688,7 +699,12 @@ def plot_spatial_blocks(
     )
     cb_block = fig.colorbar(sc_block, ax=ax_block, pad=0.02)
     cb_block.set_label("Block ID")
-    cb_block.set_ticks(range(n_blocks))
+    # One tick per block stays readable up to ~20 blocks; SPCV often has 100+, so thin them out
+    if n_blocks <= 20:
+        cb_block.set_ticks(range(n_blocks))
+    else:
+        ticks = np.asarray(MaxNLocator(nbins=10, integer=True).tick_values(0, n_blocks - 1))
+        cb_block.set_ticks(ticks[(ticks >= 0) & (ticks <= n_blocks - 1)].tolist())  # out-of-range ticks stretch the bar
     ax_block.set_title(f"Spatial blocks  (n={n_blocks})")
     ax_block.set_xlabel("Longitude" if lon_col == 1 else f"coords[:, {lon_col}]")
     ax_block.set_ylabel("Latitude" if lat_col == 0 else f"coords[:, {lat_col}]")
@@ -719,4 +735,66 @@ def plot_spatial_blocks(
     ax_fold.set_ylabel("Latitude" if lat_col == 0 else f"coords[:, {lat_col}]")
     ax_fold.set_aspect("equal", adjustable="datalim")
 
+    _save_or_show(save_path)
+
+
+def plot_space_time_cells(
+    fold_df: pd.DataFrame,
+    title: Optional[str] = None,
+    save_path: Optional[Path] = None,
+) -> None:
+    """
+    Heatmap of space-time CV folds: one cell per spatial fold × year group, coloured by
+    the rows a fold score depends on in its test set — the rarer class (classification,
+    Test_rarer) or non-zero rows (regression, Test_nonzero) — and annotated with test and
+    training counts (counted/rows). Shows at a glance which cells are too small or hold
+    almost none of those rows.
+
+    Args:
+        fold_df:   PipelineResult.fold_summary() of a space-time run (needs Spatial_fold,
+                   Year_group and Group_years).
+        title:     Figure title. Defaults to "Space-time CV cells".
+        save_path: Path to save figure. If None, shows the plot interactively.
+
+    Raises:
+        ValueError: If fold_df does not come from space-time CV.
+
+    Examples:
+        >>> plot_space_time_cells(result.fold_summary(), save_path="cells.png")
+    """
+    needed = {"Spatial_fold", "Year_group", "Group_years"}
+    if not needed <= set(fold_df.columns):
+        raise ValueError(f"fold_df needs {sorted(needed)} — a space-time run's fold_summary().")
+    if "Test_rarer" in fold_df.columns:
+        label, what = "rarer", "rarer-class rows"
+    elif "Test_nonzero" in fold_df.columns:
+        label, what = "nonzero", "non-zero rows"
+    else:
+        raise ValueError("fold_df needs Test_rarer or Test_nonzero — a fold_summary() table.")
+    test_col, train_col = f"Test_{label}", f"Train_{label}"
+    groups = fold_df.drop_duplicates("Year_group").sort_values("Year_group")
+    grid = fold_df.pivot(index="Spatial_fold", columns="Year_group", values=test_col).sort_index()
+    values = grid.to_numpy(dtype=float)
+
+    fig, ax = plt.subplots(figsize=(1.8 * grid.shape[1] + 2.5, 1.1 * grid.shape[0] + 1.8))
+    im = ax.imshow(values, cmap="viridis")
+    threshold = np.nanmax(values) / 2 if np.isfinite(values).any() else 0
+    for _, r in fold_df.iterrows():
+        i = list(grid.index).index(r["Spatial_fold"])
+        j = list(grid.columns).index(r["Year_group"])
+        ax.text(
+            j,
+            i,
+            f"test {r[test_col]}/{r['Test_rows']}\ntrain {r[train_col]}/{r['Train_rows']}",
+            ha="center",
+            va="center",
+            fontsize=8,
+            color="white" if r[test_col] < threshold else "black",
+        )
+    ax.set_xticks(range(grid.shape[1]), groups["Group_years"].tolist())
+    ax.set_yticks(range(grid.shape[0]), [str(v) for v in grid.index])
+    ax.set_xlabel("Year group (test)")
+    ax.set_ylabel("Spatial fold (test)")
+    ax.set_title(title or f"Space-time CV cells — {what} / rows")
+    fig.colorbar(im, ax=ax, label=f"Test {what}")
     _save_or_show(save_path)

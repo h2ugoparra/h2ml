@@ -86,6 +86,71 @@ On evenly spread points the two give similar blocks. On clumpy sampling, average
 | `pca_components` | `0.95` | Variance retained by PCA on block covariates in SPCV stage 2 |
 | `spcv_use_target` | `True` | Include the target view in SPCV fold assignment. Holdouts and `nested_cv` outer folds never use it. |
 | `time_bin_resolution` | `"month"` | Temporal granularity for compound conformal cells: `"month"` (1–12) or `"season"` (DJF/MAM/JJA/SON). Only active when `store.times` is provided. |
+| `cv_groups` | `None` | `"year"` — hold out whole years instead of spatial blocks. Requires `store.times`. See [Year-grouped and space-time CV](#year-grouped-and-space-time-cv). |
+| `year_start_month` | `1` | Month a year starts in for `cv_groups`, e.g. `7` for July–June years |
+| `year_gap` | `0` | Years either side of a test year group left out of its training rows |
+| `space_time` | `False` | With `cv_groups="year"` and `store.coords`: test one spatial fold in one year group, train without both |
+
+---
+
+## Year-grouped and space-time CV
+
+Spatial blocks test transfer to new places. When the model will predict **future years**
+over the same area, the question is transfer in time, and rows from the same year
+(same climate state, survey design or recruitment) must not sit on both sides of a fold.
+
+```python
+config = PipelineConfig(cv_groups="year", n_splits=5)                   # year groups
+config = PipelineConfig(cv_groups="year", n_splits=5, year_gap=1)       # + 1-year buffer
+config = PipelineConfig(cv_groups="year", space_time=True, n_splits=3)  # space-time
+```
+
+**Year groups.** The years are cut into `n_splits` groups of *consecutive* years with row
+counts as even as possible; each fold holds out one group. `n_splits` = number of years
+gives leave-one-year-out, but long series are better served by a few multi-year groups:
+fold scores of neighbouring years are highly correlated (more folds add little
+precision), and with leave-one-year-out both neighbours of the test year train the
+model, which is optimistic when conditions persist for several years. `year_gap=g` also
+drops the `g` years either side of the test group from its training rows. Folds depend
+only on the dates, not on `random_state`.
+
+| Years | `cv_groups="year"` | `space_time=True` |
+|---|---|---|
+| 5 | `n_splits=5` (leave-one-year-out) | `n_splits=3` |
+| 10–30 | `n_splits=5` | `n_splits=3`–`4` |
+
+**Space-time.** Year folds alone do not remove spatial leakage: a location sampled every
+year is in training for every test year, so a model can learn "this place is good".
+`space_time=True` crosses the spatial folds (`spatial_cv_method`) with the year groups:
+fold *(a, b)* tests the rows of spatial fold *a* in year group *b*, and trains without
+every row of fold *a* and of year group *b* (plus its `year_gap`). This is the
+leave-location-and-time-out design of Meyer et al. (2018). Every row is still tested
+once, but there are up to `n_splits²` folds, each training on about
+`((n_splits−1)/n_splits)²` of the rows, so scores (and conformal intervals from CV
+residuals) are pessimistic. `n_splits=3` gives 9 folds, near the default cost.
+
+What changes with `cv_groups`:
+
+- `holdout_strategy="auto"` becomes `"time"`, and a time holdout takes the latest
+  **whole years** (starting in `year_start_month`) closest to `holdout_frac`.
+- Step 4's Optuna trials use the same design with `opt_n_splits` groups (per axis under
+  `space_time`); `nested_cv`'s `outer_splits` likewise.
+- `ranking_robustness()` and `prefer_reduced_on_tie` use the measured test/train fold-size
+  ratio in the Nadeau–Bengio correction instead of `1/(k−1)`.
+- The area of applicability measures each row against its fold's actual training rows.
+- Without `space_time` there are no spatial blocks, so block-local conformal
+  calibration is skipped; `space_time` keeps it.
+- `result.cv_type` is `"year"` or `"space_time"`.
+
+Space-time cells can be very uneven: a small spatial fold crossed with a year group may
+hold a handful of rows, and a cell may hold almost none of the rarer class (classification)
+or of the non-zero rows (regression). Check them:
+
+```python
+cells = result.fold_summary()            # Spatial_fold, Year_group, Group_years; rows and rarer/non-zero rows per side
+from h2ml.plots import plot_space_time_cells
+plot_space_time_cells(cells, save_path="figures/space_time_cells.png")
+```
 
 ---
 

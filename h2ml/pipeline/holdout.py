@@ -37,19 +37,25 @@ MAX_HOLDOUT_SIZE_MISS = 0.25
 
 
 class HoldoutTooThin(ValueError):
-    """Raised by split_holdout when the holdout falls below min_minority (see holdout_minority)."""
+    """
+    Raised by split_holdout when the holdout falls below min_minority (see holdout_minority).
 
-    def __init__(self, n_minority: int, min_minority: int, n_holdout: int):
+    n_minority counts the rows the holdout score depends on: the holdout's scarcest class
+    (classification) or its non-zero rows (regression); kind names them in the message.
+    """
+
+    def __init__(self, n_minority: int, min_minority: int, n_holdout: int, kind: str = "counted rows"):
         self.n_minority = n_minority
         self.min_minority = min_minority
         self.n_holdout = n_holdout
-        super().__init__(f"The holdout would hold {n_minority} minority row(s), below min_minority={min_minority}.")
+        super().__init__(f"The holdout would hold {n_minority} {kind}, below min_minority={min_minority}.")
 
 
 def holdout_minority(y_holdout: np.ndarray, y_all: np.ndarray, task_type: TaskType) -> int:
     """
-    Rows of what a holdout score depends on: the rarest class of y_all (classification)
-    or the non-zero rows (regression). A class missing from the holdout counts as 0.
+    Rows of what a holdout score depends on: for classification, the count of whichever
+    class of y_all the holdout holds fewest of (usually the overall rarer class); for
+    regression, the non-zero rows. A class missing from the holdout counts as 0.
     """
     if task_type == TaskType.CLASSIFICATION:
         return min(int(np.sum(y_holdout == c)) for c in np.unique(y_all))
@@ -72,6 +78,19 @@ def _draw_blocks(block_ids: np.ndarray, target: float, random_state: int) -> np.
     return np.flatnonzero(np.isin(block_ids, ids[chosen or [counts.argmin()]]))
 
 
+def _latest_years(years: np.ndarray, target: float) -> np.ndarray:
+    """
+    Row indices of the latest whole years, adding earlier years while that moves the
+    total closer to target rows. Takes at least one year and leaves at least one.
+    """
+    ids, counts = np.unique(years, return_counts=True)
+    take, size = 1, counts[-1]
+    while take < ids.size - 1 and abs(size + counts[-take - 1] - target) < abs(size - target):
+        size += counts[-take - 1]
+        take += 1
+    return np.flatnonzero(years >= ids[-take])
+
+
 def split_holdout(
     store: PipelineData,
     task_type: TaskType,
@@ -85,15 +104,18 @@ def split_holdout(
     Split store rows into development and holdout indices.
 
     Strategies:
-        "auto"   — "spatial" when store.coords is set, else "random".
+        "auto"   — "time" when spatial.cv_groups is set, else "spatial" when
+                   store.coords is set, else "random".
         "random" — stratified by y for classification, plain random for regression.
-        "time"   — the latest ceil(frac * n) rows by store.times.
+        "time"   — the latest ceil(frac * n) rows by store.times. With spatial.cv_groups,
+                   the latest whole years (starting in spatial.year_start_month) whose
+                   total is closest to frac * n, so no year is split between the sets.
         A "spatial" holdout is whole blocks of the pipeline's spatial splitter, drawn at
         random until the total is closest to frac * n. Blocks come from coords alone, so
         for the same rows and seed the holdout does not depend on y or X.
 
     Args:
-        min_minority: When set, a holdout with fewer rows than this of its rarest class
+        min_minority: When set, a holdout holding fewer rows than this of any class
                       (classification) or of non-zero rows (regression) raises
                       HoldoutTooThin instead of being returned. None skips the check.
 
@@ -108,16 +130,23 @@ def split_holdout(
     """
     n = store.n_samples
     resolved = strategy
+    groups = spatial is not None and spatial.cv_groups is not None
     if strategy == "auto":
-        resolved = "spatial" if store.coords is not None else "random"
+        resolved = "time" if groups else "spatial" if store.coords is not None else "random"
 
     all_idx = np.arange(n)
     if resolved == "time":
         if store.times is None:
             raise ValueError('holdout_strategy="time" requires store.times.')
-        n_test = math.ceil(frac * n)
-        order = np.argsort(np.asarray(store.times, dtype="datetime64[D]"), kind="stable")
-        test_idx = order[n - n_test :]
+        if groups:
+            from h2ml.features.spatial_cv import season_years
+
+            assert spatial is not None
+            test_idx = _latest_years(season_years(store.times, spatial.year_start_month), frac * n)
+        else:
+            n_test = math.ceil(frac * n)
+            order = np.argsort(np.asarray(store.times, dtype="datetime64[D]"), kind="stable")
+            test_idx = order[n - n_test :]
     elif resolved == "spatial":
         from h2ml.features.spatial_cv import build_splitter
 
@@ -143,7 +172,8 @@ def split_holdout(
     if min_minority is not None and test_idx.size > 0:
         n_minority = holdout_minority(store.y[test_idx], store.y, task_type)
         if n_minority < min_minority:
-            raise HoldoutTooThin(n_minority, min_minority, test_idx.size)
+            kind = "rows of its scarcest class" if task_type == TaskType.CLASSIFICATION else "non-zero rows"
+            raise HoldoutTooThin(n_minority, min_minority, test_idx.size, kind)
     if test_idx.size == 0 or dev_idx.size == 0:
         raise ValueError(f"Holdout split left an empty set (dev={dev_idx.size}, holdout={test_idx.size}).")
     if task_type == TaskType.CLASSIFICATION:

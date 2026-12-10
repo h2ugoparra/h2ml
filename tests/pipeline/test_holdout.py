@@ -245,7 +245,7 @@ class TestSplitHoldout:
     def test_min_minority_counts_non_zero_rows_for_regression(self):
         y = np.r_[np.ones(80), np.zeros(17), np.ones(3)]
         store = self._time_store(y)
-        with pytest.raises(HoldoutTooThin, match="3 minority"):
+        with pytest.raises(HoldoutTooThin, match="3 non-zero rows"):
             split_holdout(store, TaskType.REGRESSION, 0.2, "time", random_state=0, min_minority=4)
         split_holdout(store, TaskType.REGRESSION, 0.2, "time", random_state=0, min_minority=3)
 
@@ -457,7 +457,7 @@ class TestPipelineHoldout:
         assert result.features is store  # every row back in the dev set
         assert result.holdout_store is None and result.holdout_idx is None and result.holdout_df is None
         dropped = [w for w in result.cv_warnings if w.startswith("[holdout] Holdout dropped")]
-        assert len(dropped) == 1 and "rarest class" in dropped[0] and "holdout_min_minority=20" in dropped[0]
+        assert len(dropped) == 1 and "scarcest class" in dropped[0] and "holdout_min_minority=20" in dropped[0]
         assert not any("rarest class, so its" in w for w in result.cv_warnings)  # no score-time warning
 
     def test_min_minority_keeps_a_holdout_that_reaches_it(self):
