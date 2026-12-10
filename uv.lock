@@ -1475,7 +1475,7 @@ viz = [
 
 [[package]]
 name = "h2ml"
-version = "0.4.2"
+version = "0.5.0"
 source = { editable = "." }
 dependencies = [
     { name = "h2mare", extra = ["viz"] },

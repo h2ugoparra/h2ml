@@ -76,9 +76,9 @@ def fold_summary(splitter: Any, cv_result: CVResult, y: np.ndarray, task_type: T
     label = count_label(task_type)
     space, group, year = _fold_axes(splitter)
     rows = []
-    for k, fold in enumerate(cv_result.folds):
+    for fold in cv_result.folds:
         te, tr = fold.test_idx, fold.train_idx
-        row: dict[str, Any] = {"Fold": k}
+        row: dict[str, Any] = {"Fold": fold.fold_id}
         if space is not None:
             row["Spatial_fold"] = int(space[te[0]])
         if group is not None and year is not None:

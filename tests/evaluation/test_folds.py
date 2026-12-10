@@ -104,6 +104,14 @@ class TestFoldSummary:
         assert df["Test_nonzero"].sum() == 2 and "Single_class" not in df.columns
         assert "Test_rarer" not in df.columns
 
+    def test_fold_column_keeps_fold_ids_when_a_fold_failed(self):
+        y = np.array([0, 1, 0, 1, 0, 1, 0, 1, 0])
+        cv = _cv(StratifiedKFold(n_splits=3), y.size, y)
+        cv.folds.pop(1)
+        cv.failed_folds = [1]
+        df = fold_summary(None, cv, y, TaskType.CLASSIFICATION)
+        assert df["Fold"].tolist() == [0, 2]
+
     def test_regression_counts_non_zero_rows_even_when_they_are_the_majority(self):
         y = np.array([3.0, 1, 2.5, 0, 1.0, 4])
         cv = _cv(StratifiedKFold(n_splits=2), y.size, (y > 0).astype(int))

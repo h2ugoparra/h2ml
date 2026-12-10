@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [0.5.0] - 2026-12-10
 
 ### Added
 
@@ -24,6 +24,13 @@ All notable changes to this project will be documented in this file.
   `Test_nonzero`/`Train_nonzero` (regression: non-zero rows) —, single-class test folds,
   and the spatial fold and years each fold holds out. `plot_space_time_cells` draws a
   space-time run's summary as a spatial fold × year group grid.
+- Step 2 can drop low-contribution features: `PipelineConfig(min_importance_share=...)`
+  removes, after the correlation and VIF filters, features whose mean |SHAP| is below
+  that share (0–1) of the total over the retained features (renormalised, single pass;
+  `min_features` still applies). Also available as `remove_low_importance_features`.
+- `FeatureSelector.importance_summary()` has a `removed_by` column naming the step-2
+  filter that dropped each feature (`correlated`, `vif` or `low_importance`), and
+  `shap_importance` colours removed bars by it.
 
 ### Changed
 
@@ -35,6 +42,16 @@ All notable changes to this project will be documented in this file.
 - The area of applicability measures each training row against its fold's actual
   training rows (`build_applicability_domain(train_rows=...)`); unchanged for splitters
   that train on every row outside the fold.
+- `[holdout]` warnings and `HoldoutTooThin` messages name the rows they count
+  ("rows of its scarcest class" or "non-zero rows") instead of "minority" rows.
+- The README, docs home page and package description now say h2ml is built for spatial
+  and spatio-temporal modelling; it still runs as general tabular AutoML without
+  coordinates.
+
+### Fixed
+
+- `plot_spatial_blocks` draws about ten colorbar ticks instead of one per block above
+  20 blocks, so SPCV runs with many blocks stay readable.
 
 ## [0.4.2] - 2026-11-11
 
