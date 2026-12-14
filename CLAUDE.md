@@ -184,3 +184,17 @@ Follows the global Git Workflow (see `~/.claude/CLAUDE.md`).
 - Commit with a type: `feat:` / `fix:` / `docs:` / `chore:` / `perf:` / `refactor:`; say what changed and why.
 - Branch with a matching prefix: `feature/` / `fix/` / `docs/` / `chore/` / `perf/` / `refactor/`.
 - Protect `main` and `dev` (require PR review).
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live in GitHub Issues (`h2ugoparra/h2ml`), via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root, created when first needed. See `docs/agents/domain.md`.
