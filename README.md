@@ -4,7 +4,9 @@
 [![PyPI](https://img.shields.io/pypi/v/h2ml)](https://pypi.org/project/h2ml/)
 [![Docs](https://img.shields.io/badge/docs-h2ugoparra.github.io%2Fh2ml-blue)](https://h2ugoparra.github.io/h2ml/)
 
-A 4-step AutoML pipeline for spatial and spatio-temporal modelling of tabular data, such as species distribution models, wrapping sklearn-compatible estimators. In one call it screens all registered models, reduces features via SHAP importance and correlation filtering, and tunes the winner with Optuna.
+Models trained on spatial data often look better than they are, because nearby points end up in both training and test sets (spatial leakage). H2ML is an AutoML pipeline that can hold out whole areas and years, and map where its predictions can be trusted.
+
+It was built for spatial and spatio-temporal modelling, such as species distribution models, and wraps sklearn-compatible estimators in four steps. In one call it screens all registered models, reduces features via SHAP importance and correlation filtering, and tunes the winner with Optuna.
 
 Validation is built for data with coordinates and dates: spatial and space-time cross-validation, spatial holdouts, area-of-applicability masks (Meyer & Pebesma) and prediction maps. Without coordinates it runs as a general tabular AutoML pipeline.
 
