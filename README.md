@@ -266,7 +266,31 @@ result = PipelineResult.load("runs/experiment_01")
 
 DataFrames are serialised as Parquet, numpy arrays as `.npy`, and Python objects (selector, CV results) as joblib pickles under a single directory.
 
-## Comparing runs
+## Check how solid the result is
+
+The metric decides the winner, so a different metric can pick a different model. `multi_metric` runs the pipeline under each metric and reuses the cross-validation they share:
+
+```python
+from h2ml import multi_metric
+
+mm = multi_metric(H2MLPipeline(config), store, metrics=["Brier", "LogLoss", "AUC"])
+
+mm.runs_df      # winner and score per metric
+mm.summary()    # how often the metrics agree
+
+final = mm.results["Brier"].build_final_model()   # each result is a normal PipelineResult
+```
+
+If the metrics disagree, pick the one that matches how you'll use the predictions: Brier or LogLoss for probabilities, AUC for ranking. Tuning still runs once per metric, so this takes longer than a single run.
+
+Two more checks answer related questions:
+
+- `nested_cv`: how optimistic is the score after all that selection and tuning?
+- `seed_stability`: does the same model win with a different random seed?
+
+See [Validation & robustness](https://h2ugoparra.github.io/h2ml/validation/) for all three.
+
+### Comparing runs
 
 ```python
 from h2ml.evaluation.compare import compare_results
