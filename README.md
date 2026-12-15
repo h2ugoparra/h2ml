@@ -56,6 +56,33 @@ print(result.summary())
 print(result.best_model_name, result.best_stage)
 ```
 
+### Spatial and space-time data
+
+Add coordinates and h2ml holds out whole areas instead of random rows. Add dates as well, and it can hold out years too:
+
+```python
+store = PipelineData.from_frame(
+    df[feature_cols],
+    y=df["presence"].to_numpy(),
+    coords=df[["lat", "lon"]].to_numpy(),   # lat first, then lon
+    times=df["date"].to_numpy(),            # "YYYY-MM-DD" strings or datetime64[D]
+)
+
+config = PipelineConfig(
+    task_type="classification",
+    spatial_cv_metric="haversine",   # coordinates in degrees
+    cv_groups="year",                # hold out groups of consecutive years...
+    space_time=True,                 # ...and areas, in the same fold
+    n_splits=3,                      # 3 areas x 3 year groups = up to 9 folds
+)
+result = H2MLPipeline(config).run(store)
+
+final = result.build_final_model()
+di, inside = final.area_of_applicability(X_new)   # inside: True where the CV scores apply
+```
+
+Leave out `cv_groups` and `space_time` to hold out areas only. [Spatial CV](https://h2ugoparra.github.io/h2ml/spatial_cv/) covers the methods and how to choose between them.
+
 ### Regression with y-transform sweep
 
 ```python
@@ -107,61 +134,20 @@ result = pipeline.run_step4_only(result)
 
 Step 4 is skipped when the winning model has `opt_enabled=False` in the registry (e.g. LogisticRegression, GaussianNB, KNeighborsClassifier).
 
-## `PipelineConfig` reference
+## Configuration
 
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `task_type` | `"classification"` | `"classification"` or `"regression"` (case-insensitive); a `TaskType` member is also accepted |
-| `metric` | `"AUC"` | Short metric name for model selection and HPO. Minimisation direction is derived automatically. Classification: `"AUC"`, `"AUCPR"`, `"F1"`, `"LogLoss"`, `"Brier"`. Regression: `"R2"`, `"MAE"`, `"RMSE"`, `"PoissonDev"` (non-negative counts or rates). `"AUC_PR"` is a deprecated alias for `"AUCPR"`. |
-| `n_splits` | `5` | Folds for steps 1 and 3 |
-| `n_jobs` | `-1` | Parallel workers for CV in steps 1 and 3; must be non-zero |
-| `opt_n_splits` | `3` | Folds used inside Optuna (fewer = faster) |
-| `corr_threshold` | `0.7` | Correlation threshold for dropping features in step 2. A feature is dropped if it exceeds this value in any of Pearson, Spearman, or Kendall correlation with a higher-ranked feature. |
-| `n_trials` | `50` | Optuna trials in step 4 |
-| `n_hpo_repeats` | `1` | Independent HPO runs with different fold seeds; best is kept. `n_trials` is split across them |
-| `min_features` | `1` | Minimum features retained after the correlation filter |
-| `handle_imbalance` | `False` | Inject `class_weight="balanced"` for supporting classifiers; `"auto"` only when the minority-class ratio is below 0.1 |
-| `max_vif` | `None` | Step 2: after the correlation filter, drop features whose variance inflation factor exceeds this value; `None` skips |
-| `min_importance_share` | `None` | Step 2: after the correlation and VIF filters, drop features whose share of total mean \|SHAP\| is below this value (e.g. `0.01` = 1%); `None` skips |
-| `prefer_reduced_on_tie` | `False` | Step 3: select a reduced-feature candidate over an all-features winner when the two are statistically tied on paired folds (1-SE rule) |
-| `select_features_in_folds` | `False` | Step 3: re-run feature selection on each fold's training rows, so the default-vs-reduced comparison is unbiased (about `n_splits`× the step-2 cost) |
-| `selection_scoring` | `"pooled"` | Regression selection in steps 1, 3 and 4: one score over all out-of-fold rows. `"fold_mean"` uses the mean of fold scores with a fold-spread penalty. Classification always uses the fold mean |
-| `mean_correction` | `None` | `"ratio"`: the final model rescales `log`/`sqrt`-family predictions so their total matches the observed out-of-fold total. CV scores and selection stay uncorrected |
-| `holdout_frac` | `0.0` | Fraction of rows set aside before step 1 and scored once on the final configuration |
-| `holdout_strategy` | `"auto"` | `"auto"` (`"time"` with `cv_groups`, else whole spatial blocks with coords, else random), `"random"` or `"time"` (latest rows by `store.times`; whole years with `cv_groups`) |
-| `holdout_refit` | `"dev"` | Rows the final model fits on with a holdout: `"dev"` or `"all"` |
-| `holdout_min_minority` | `None` | Drop the holdout when it would hold fewer rows than this of any class (classification) or of non-zero rows (regression) |
-| `time_bin_resolution` | `"month"` | Time bins for local conformal cells: `"month"` or `"season"` |
-| `random_state` | `42` | Global seed |
-| `verbose` | `False` | Log step-by-step progress to stdout |
+The defaults are meant to work as they are. These are the options people change most:
 
-See the [full reference](https://h2ugoparra.github.io/h2ml/configuration/) for details.
+| To... | Set |
+|-------|-----|
+| Choose the task and the score to optimise | `task_type`, `metric` |
+| Spend more or less time tuning | `n_trials` (default `50`) |
+| Hold out whole areas | `coords` on `PipelineData` |
+| Hold out years, or areas and years together | `cv_groups="year"`, plus `space_time=True` |
+| Keep a final test set, scored once at the end | `holdout_frac`, e.g. `0.2` |
+| Prefer fewer features when scores are tied | `prefer_reduced_on_tie=True` |
 
-### Spatial CV parameters
-
-Set `store.coords` to an `(n_samples, 2)` array of spatial coordinates to activate spatial cross-validation. All parameters below are ignored when `coords` is `None`.
-
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `spatial_cv_method` | `"spcv"` | `"block"` (quantile-grid) or `"spcv"` (AHC + cluster ensemble) |
-| `spatial_cv_metric` | `"euclidean"` | `"euclidean"` or `"haversine"` (expects lat/lon in degrees) |
-| `n_blocks_per_fold` | `5` | Blocks per test fold for the block splitter |
-| `ahc_threshold` | `None` | AHC distance threshold for `spcv`; auto-set to 10th percentile of pairwise distances when `None` |
-| `exact_max_samples` | `5000` | n ≤ this → exact scipy AHC; n > → approximate sklearn AHC with k-NN graph |
-| `knn_neighbors` | `15` | k for the k-NN connectivity graph in approximate AHC |
-| `pca_components` | `0.95` | Variance retained by PCA on block covariates in `spcv` stage 2 |
-| `spcv_use_target` | `True` | Include the target view in `spcv` fold assignment; holdouts and `nested_cv` outer folds never use it |
-
-### Year-grouped and space-time CV
-
-Set `store.times` and `cv_groups="year"` to hold out whole years (for models that predict future years); these take precedence over spatial blocks.
-
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `cv_groups` | `None` | `"year"`: each fold holds out a group of consecutive years (`n_splits` groups) |
-| `year_start_month` | `1` | Month a year starts in, e.g. `7` for July–June years |
-| `year_gap` | `0` | Years either side of a test group left out of training |
-| `space_time` | `False` | With `store.coords`: test one spatial fold in one year group, train without both (up to `n_splits²` folds) |
+All options are in the [configuration reference](https://h2ugoparra.github.io/h2ml/configuration/), with the spatial and year ones under [Spatial CV](https://h2ugoparra.github.io/h2ml/spatial_cv/#parameter-reference).
 
 ## Supported models
 
@@ -280,7 +266,31 @@ result = PipelineResult.load("runs/experiment_01")
 
 DataFrames are serialised as Parquet, numpy arrays as `.npy`, and Python objects (selector, CV results) as joblib pickles under a single directory.
 
-## Comparing runs
+## Check how solid the result is
+
+The metric decides the winner, so a different metric can pick a different model. `multi_metric` runs the pipeline under each metric and reuses the cross-validation they share:
+
+```python
+from h2ml import multi_metric
+
+mm = multi_metric(H2MLPipeline(config), store, metrics=["Brier", "LogLoss", "AUC"])
+
+mm.runs_df      # winner and score per metric
+mm.summary()    # how often the metrics agree
+
+final = mm.results["Brier"].build_final_model()   # each result is a normal PipelineResult
+```
+
+If the metrics disagree, pick the one that matches how you'll use the predictions: Brier or LogLoss for probabilities, AUC for ranking. Tuning still runs once per metric, so this takes longer than a single run.
+
+Two more checks answer related questions:
+
+- `nested_cv`: how optimistic is the score after all that selection and tuning?
+- `seed_stability`: does the same model win with a different random seed?
+
+See [Validation & robustness](https://h2ugoparra.github.io/h2ml/validation/) for all three.
+
+### Comparing runs
 
 ```python
 from h2ml.evaluation.compare import compare_results
@@ -329,6 +339,10 @@ predict_map(
     save_path="maps/pm25_2020.png",
 )
 ```
+
+![Four seasonal maps of the North-East Atlantic showing the predicted abundance of a simulated species in 2023, with cold northern waters greyed out as outside the area of applicability](https://raw.githubusercontent.com/h2ugoparra/h2ml/main/docs/assets/simulated_species_map.png)
+
+*A simulated species, not real data: h2ml trained with space-time CV on 2014–2022 survey points, then predicting 2023. Grey cells are outside the area of applicability. The figure was drawn from h2ml's predictions with custom plotting, not with `predict_map`. Environment: NOAA OISST v2.1 and ETOPO 2022.*
 
 ## RunMetadata
 
