@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="h2ml logo">
+  <title>h2ml</title>
+  <g transform="translate(0 -3)">
+    <path d="M6 24c6.5-9 13-9 19.5 0S38.5 33 45 24s10-8 13-3" fill="none" stroke="#338ced" stroke-width="5" stroke-linecap="round"/>
+    <g fill="#0e3d7e">
+      <circle cx="11" cy="38" r="4"/><circle cx="25" cy="38" r="4"/><circle cx="53" cy="38" r="4"/>
+      <circle cx="11" cy="51" r="4"/><circle cx="25" cy="51" r="4"/><circle cx="39" cy="51" r="4"/><circle cx="53" cy="51" r="4"/>
+    </g>
+    <circle cx="39" cy="38" r="4" fill="#f26a2e"/>
+  </g>
+</svg>
