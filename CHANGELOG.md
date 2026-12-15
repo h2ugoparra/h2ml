@@ -2,6 +2,29 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.5.1] - 2026-12-15
+
+No changes to the package code.
+
+### Security
+
+- `uv.lock` moves the transitive dependency `semver` from 3.1.1 to 3.1.3
+  (GHSA-3qgw-g8j9-rcg4, a slow regex in `bump_build()`, which h2ml's dependencies don't
+  call). The lockfile only covers development installs; to update an existing
+  environment, run `pip install -U semver`.
+
+### Documentation
+
+- The README and docs home page open with the problem h2ml addresses, spatial leakage.
+- README: a quick-start example with coordinates and dates (areas and years held out
+  together, then the area of applicability); a short table of common options in place
+  of the full `PipelineConfig` reference, which stays in the docs; a new "Check how solid
+  the result is" section for `multi_metric`, `nested_cv` and `seed_stability`.
+- README: a seasonal map of a simulated species under "Spatial inference", reproducible
+  with `examples/simulated_species/` (public NOAA ocean data).
+- A logo, in the README and as the docs logo and favicon.
+- PyPI metadata: spatial keywords and the GIS classifier.
+
 ## [0.5.0] - 2026-12-10
 
 ### Added
