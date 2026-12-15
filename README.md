@@ -342,7 +342,7 @@ predict_map(
 
 ![Four seasonal maps of the North-East Atlantic showing the predicted abundance of a simulated species in 2023, with cold northern waters greyed out as outside the area of applicability](https://raw.githubusercontent.com/h2ugoparra/h2ml/main/docs/assets/simulated_species_map.png)
 
-*A simulated species, not real data: h2ml trained with space-time CV on 2014–2022 survey points, then predicting 2023. Grey cells are outside the area of applicability. The figure was drawn from h2ml's predictions with custom plotting, not with `predict_map`. Environment: NOAA OISST v2.1 and ETOPO 2022.*
+*A simulated species, not real data: h2ml trained with space-time CV on 2014–2022 survey points, then predicting 2023. Grey cells are outside the area of applicability. The figure was drawn from h2ml's predictions with custom plotting, not with `predict_map`. Environment: NOAA OISST v2.1 and ETOPO 2022. [Scripts](https://github.com/h2ugoparra/h2ml/tree/main/examples/simulated_species).*
 
 ## RunMetadata
 
