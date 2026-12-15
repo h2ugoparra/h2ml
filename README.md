@@ -1,9 +1,9 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/h2ugoparra/h2ml/main/docs/assets/logo-dark.svg">
-  <img alt="h2ml logo: a wave over a grid of sampling points, one held out" src="https://raw.githubusercontent.com/h2ugoparra/h2ml/main/docs/assets/logo.svg" width="96">
-</picture>
-
-# H2ML
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/h2ugoparra/h2ml/main/docs/assets/logo-lockup-dark.svg">
+    <img alt="h2ml" src="https://raw.githubusercontent.com/h2ugoparra/h2ml/main/docs/assets/logo-lockup.svg" height="96">
+  </picture>
+</h1>
 
 ![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue)
 [![PyPI](https://img.shields.io/pypi/v/h2ml)](https://pypi.org/project/h2ml/)
