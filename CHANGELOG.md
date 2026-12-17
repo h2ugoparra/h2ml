@@ -2,6 +2,47 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- `predict_map` draws exactly the requested `bbox`; the map used to shrink to wherever
+  data existed, and on wide regions overshot it.
+- With `mask_outside_aoa=True`, cells outside the area of applicability are drawn grey
+  with a legend entry, instead of looking like open ocean. Cells with missing features
+  stay blank, and the sea is no longer painted.
+- Requires `h2mare` 0.11.0 or later, which adds these `plot_maps` options and the
+  extent fix.
+
+### Security
+
+- `uv.lock` moves the development-only dependency `filelock` from 4.2.10 to 4.6.1
+  (Dependabot alerts on lock handling in `tox`/`virtualenv`); it does not affect installs
+  of h2ml.
+
+## [0.5.1] - 2026-12-15
+
+No changes to the package code.
+
+### Security
+
+- `uv.lock` moves the transitive dependency `semver` from 3.1.1 to 3.1.3
+  (GHSA-3qgw-g8j9-rcg4, a slow regex in `bump_build()`, which h2ml's dependencies don't
+  call). The lockfile only covers development installs; to update an existing
+  environment, run `pip install -U semver`.
+
+### Documentation
+
+- The README and docs home page open with the problem h2ml addresses, spatial leakage.
+- README: a quick-start example with coordinates and dates (areas and years held out
+  together, then the area of applicability); a short table of common options in place
+  of the full `PipelineConfig` reference, which stays in the docs; a new "Check how solid
+  the result is" section for `multi_metric`, `nested_cv` and `seed_stability`.
+- README: a seasonal map of a simulated species under "Spatial inference", reproducible
+  with `examples/simulated_species/` (public NOAA ocean data).
+- A logo, in the README and as the docs logo and favicon.
+- PyPI metadata: spatial keywords and the GIS classifier.
+
 ## [0.5.0] - 2026-12-10
 
 ### Added

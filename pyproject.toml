@@ -1,6 +1,6 @@
 [project]
 name = "h2ml"
-version = "0.5.0"
+version = "0.5.1"
 description = "4-step AutoML pipeline for spatial and spatio-temporal tabular data: model screening, SHAP feature selection, Optuna HPO, and spatial validation"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -8,7 +8,7 @@ license = { text = "MIT" }
 authors = [
     { name = "Hugo Parra", email = "h2ugo.parra@pm.me" }
 ]
-keywords = ["automl", "machine-learning", "tabular", "optuna", "shap", "scikit-learn", "feature-selection"]
+keywords = ["automl", "machine-learning", "tabular", "optuna", "shap", "scikit-learn", "feature-selection", "spatial", "spatio-temporal", "species-distribution-modelling", "spatial-cross-validation"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Science/Research",
@@ -18,9 +18,10 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Scientific/Engineering :: GIS",
 ]
 dependencies = [
-    "h2mare[viz]>=0.9.0",
+    "h2mare[viz]>=0.11.0",
     "joblib>=1.5.3",
     "loguru>=0.7.3",
     "matplotlib>=3.10.8",

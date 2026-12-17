@@ -4,8 +4,15 @@ site_author: Hugo Parra
 repo_url: https://github.com/h2ugoparra/h2ml
 repo_name: h2ugoparra/h2ml
 
+# Agent docs and ADRs stay in the repo but off the public site
+exclude_docs: |
+  /agents/
+  /adr/
+
 theme:
   name: material
+  logo: assets/logo-dark.svg
+  favicon: assets/favicon.svg
   palette:
     - scheme: default
       primary: indigo
