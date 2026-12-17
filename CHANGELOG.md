@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- `h2ml.__version__`, read from the installed package metadata.
+
 ### Changed
 
 - `predict_map` draws exactly the requested `bbox`; the map used to shrink to wherever
