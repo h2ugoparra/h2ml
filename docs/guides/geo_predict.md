@@ -174,6 +174,8 @@ predict_map(
 )
 ```
 
+The map shows exactly `bbox`, even where its edges have no data.
+
 Set `save_path` to write the figure to disk instead of calling `plt.show()`:
 
 ```python
@@ -193,6 +195,11 @@ only shows where the model can be trusted:
 ```python
 predict_map(..., mask_outside_aoa=True)
 ```
+
+A cell whose rows are all outside the area of applicability in a month or season is drawn
+grey, with an "Outside the area of applicability" legend entry. Cells with missing features
+stay blank, and the sea is left unpainted so they don't pass for open ocean. A cell with
+some rows inside shows the mean over those rows.
 
 ### Differences from `predict_for_year`
 

@@ -2,6 +2,24 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- `predict_map` draws exactly the requested `bbox`; the map used to shrink to wherever
+  data existed, and on wide regions overshot it.
+- With `mask_outside_aoa=True`, cells outside the area of applicability are drawn grey
+  with a legend entry, instead of looking like open ocean. Cells with missing features
+  stay blank, and the sea is no longer painted.
+- Requires `h2mare` 0.11.0 or later, which adds these `plot_maps` options and the
+  extent fix.
+
+### Security
+
+- `uv.lock` moves the development-only dependency `filelock` from 4.2.10 to 4.6.1
+  (Dependabot alerts on lock handling in `tox`/`virtualenv`); it does not affect installs
+  of h2ml.
+
 ## [0.5.1] - 2026-12-15
 
 No changes to the package code.

@@ -447,11 +447,13 @@ def predict_map(
                     weighted by importance. Rows above the threshold have feature
                     combinations the model never learned from, so their predictions
                     are not backed by the CV estimate. Masked rows become null and
-                    are left out of the monthly or seasonal mean, so a map cell is
-                    blank only if every row in its period is outside the AOA (or has
-                    missing features). Otherwise the cell shows the mean over the
-                    rows inside the AOA, which can lean toward the conditions the
-                    model knows. The masked count is logged. Requires
+                    are left out of the monthly or seasonal mean. A map cell whose
+                    rows are all outside the AOA is drawn grey, labelled "Outside
+                    the area of applicability"; one with missing features is left
+                    blank (the sea is not painted, so blank cells don't pass for
+                    open ocean). Otherwise the cell shows the mean over the rows
+                    inside the AOA, which can lean toward the conditions the model
+                    knows. The masked count is logged. Requires
                     model.applicability, which result.build_final_model() sets;
                     otherwise model.area_of_applicability() raises ValueError.
                     Default False.
@@ -476,16 +478,31 @@ def predict_map(
     X = df_pred.drop("index").to_numpy()
     preds = model.predict(X).astype("float32")
     pred_idx = df_pred["index"]
+    mask_kwargs = {}
+    outside_col = f"{target_col}_outside_aoa"
     if mask_outside_aoa:
         inside = model.area_of_applicability(X)[1]
         logger.info(f"predict_map: {int((~inside).sum())}/{len(inside)} cells outside the AOA masked.")
+        # 1.0 outside, 0.0 inside, null where features were missing: the cell mean is
+        # the share of predicted rows outside the AOA, and plot_maps greys a cell at 1.
+        outside = pl.Series(outside_col, [None] * len(df_orig), dtype=pl.Float32)
+        outside = outside.scatter(pred_idx, (~inside).astype("float32"))
         preds, pred_idx = preds[inside], pred_idx.filter(pl.Series(inside))
+        mask_kwargs = {
+            "mask_col": outside_col,
+            "mask_label": "Outside the area of applicability",
+            "ocean_color": None,
+        }
 
     full_series = pl.Series(target_col, [None] * len(df_orig), dtype=pl.Float32)
     full_series = full_series.scatter(pred_idx, preds)
 
     df_results = df_orig.select(["index", "time", "lon", "lat"]).with_columns(full_series)
-    df_agg = aggregate_by_space_time(df_results, vars_name=target_col, agg_by=agg_by)
+    vars_name = [target_col]
+    if mask_outside_aoa:
+        df_results = df_results.with_columns(outside)
+        vars_name.append(outside_col)
+    df_agg = aggregate_by_space_time(df_results, vars_name=vars_name, agg_by=agg_by)
     df_plot = df_agg.collect() if isinstance(df_agg, pl.LazyFrame) else df_agg
 
     plot_maps(
@@ -494,5 +511,7 @@ def predict_map(
         agg_by=agg_by,
         legend_title=target_col,
         vminmax=vminmax,
+        map_bbox=bbox,
         save_path=save_path,
+        **mask_kwargs,
     )
