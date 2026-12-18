@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [0.6.0] - 2026-12-18
 
 ### Added
 
@@ -17,6 +17,12 @@ All notable changes to this project will be documented in this file.
   stay blank, and the sea is no longer painted.
 - Requires `h2mare` 0.11.0 or later, which adds these `plot_maps` options and the
   extent fix.
+- Requires `scikit-learn` below 1.11. scikit-learn 1.11 removes `SVC(probability=True)`,
+  which h2ml's SVC candidate uses, so new installs would break when it is released. The
+  cap goes once the SVC is rebuilt for it (#131).
+- Development: the lock moves to polars 2.2, optuna 5.1, loguru 0.8 and pandas 3.1.2,
+  among others, so CI tests against them; the GitHub Actions move to checkout 7,
+  setup-uv 10 and the Pages actions 5.
 
 ### Security
 
