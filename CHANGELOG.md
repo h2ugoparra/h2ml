@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- Development: the lock moves to scikit-learn 1.10.0 and numpy 2.5.5, the versions a fresh
+  install of 0.6.0 resolves, so CI tests what users get.
+
 ## [0.6.0] - 2026-12-18
 
 ### Added
