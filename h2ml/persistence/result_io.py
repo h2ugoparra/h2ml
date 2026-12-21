@@ -7,7 +7,8 @@ Layout
 ------
 <root>/
     metadata.json           — scalars: best_model_name, best_model_value, best_model_std,
-                              best_stage, best_feature_stage, best_params, y_transform
+                              best_stage, best_feature_stage, best_params, y_transform,
+                              versions (package versions that wrote the result)
     step1_fold.parquet
     step1_agg.parquet
     step3_fold.parquet
@@ -42,6 +43,7 @@ from loguru import logger
 
 from h2ml.core.feature_store import PipelineData
 from h2ml.evaluation.metrics import rename_deprecated_columns, resolve_metric
+from h2ml.persistence.versions import check_versions, current_versions
 
 # ---------------------------------------------------------------------------
 # Field registry — keep in sync with PipelineResult
@@ -77,6 +79,7 @@ _SAVED_FIELDS = frozenset(
         "selection_scoring",
         "mean_correction",
         "step3_fold_features",
+        "versions",
         # parquet
         "step1_fold_df",
         "step1_agg_df",
@@ -159,6 +162,7 @@ def save_result(result, path: str | Path) -> None:
             "selection_scoring": result.selection_scoring,
             "mean_correction": result.mean_correction,
             "step3_fold_features": result.step3_fold_features,
+            "versions": current_versions(),
         },
         root / "metadata.json",
     )
@@ -238,6 +242,8 @@ def load_result(path: str | Path):
         raise FileNotFoundError(f"No saved result found at '{root}'.")
 
     meta = _load_json(root / "metadata.json") or {}
+    # Before any pickle is read, so an unpickling error follows its likely cause.
+    check_versions(meta.get("versions"), f"PipelineResult '{root}'")
 
     dfs = {
         "step1_fold_df": _load_parquet(root / "step1_fold.parquet"),
@@ -285,6 +291,7 @@ def load_result(path: str | Path):
         best_requires_scaling=meta.get("best_requires_scaling", False),
         metric=None if metric is None else resolve_metric(metric),
         step3_reduced_stores=None,
+        versions=meta.get("versions"),
         **dfs,
     )
 

@@ -526,6 +526,9 @@ class PipelineResult:
     mean_correction: Optional[str] = None
     holdout_cv_result: Optional[CVResult] = field(default=None, repr=False)
     holdout_df: Optional[pd.DataFrame] = None
+    # Package versions that saved this result (metadata.json), set by load(); None for an
+    # unsaved result or a save made before versions were recorded.
+    versions: Optional[dict] = field(default=None, repr=False)
     # Transient cache — populated on first call to shap_summary_plot / shap_dependence
     # Not persisted (result_io.py enumerates fields explicitly).
     _final_shap_cache: Optional[tuple] = field(default=None, repr=False, compare=False, init=False)

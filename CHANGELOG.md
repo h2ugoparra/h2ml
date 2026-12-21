@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Saved models and results record the package versions that wrote them: h2ml, Python,
+  scikit-learn, numpy, polars, pandas, and the boosting libraries when installed. They are
+  in `metadata.json` for `PipelineResult`, `versions.json` for `DeltaFinalModel`, and
+  `<file>.versions.json` beside a `FinalModel` pickle, and loaded objects expose them as
+  `.versions`. Loading with a different h2ml or scikit-learn logs one warning, before
+  unpickling, so a failure that follows comes with its likely cause. Each mismatch warns
+  once per session. Saves from earlier versions have no record and load as before.
+
 ### Changed
 
 - The SVC candidate is now `h2ml.core.calibrated_svc.CalibratedSVC` instead of

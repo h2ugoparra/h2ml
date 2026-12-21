@@ -44,6 +44,7 @@ from h2ml.evaluation.conformal import (
     _build_context,
     _time_bin,
 )
+from h2ml.persistence.versions import check_versions, read_versions, write_versions
 from h2ml.pipeline.holdout import concat_stores, stage_store
 from h2ml.preprocessing.transforms import (
     INVERSE_TRANSFORMS,
@@ -95,6 +96,9 @@ class FinalModel:
                           PipelineConfig.mean_correction="ratio". 1.0 applies no correction.
                           Conformal scores are built on the corrected predictions, so
                           predict_interval() matches predict().
+        versions:         Package versions that saved the model (h2ml, Python, scikit-learn,
+                          …), set by load(); None for an unsaved model or a save made before
+                          versions were recorded.
 
     Examples:
         >>> final = result.build_final_model()
@@ -116,6 +120,7 @@ class FinalModel:
     variogram: Optional[Any] = field(default=None)  # VariogramResult — imported lazily
     applicability: Optional[ApplicabilityDomain] = field(default=None)
     mean_ratio: float = 1.0
+    versions: Optional[dict] = field(default=None, repr=False)
 
     # ------------------------------------------------------------------
     # Inference
@@ -313,20 +318,32 @@ class FinalModel:
         return di, di <= self.applicability.threshold
 
     def save(self, path: str | Path) -> None:
-        """Persist to *path* (single .pkl file via joblib). Parent directory is created if needed."""
+        """
+        Persist to *path* (single .pkl file via joblib). Parent directory is created if needed.
+
+        The package versions go beside it, in ``<path>.versions.json``.
+        """
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         joblib.dump(self, path)
+        write_versions(_versions_path(path))
 
     @classmethod
     def load(cls, path: str | Path) -> "FinalModel":
         """
         Reload a FinalModel saved with :meth:`save`.
 
+        Warns, before unpickling, when it was saved with another h2ml or scikit-learn.
+
         WARNING: only load files from trusted sources — joblib uses pickle,
         which executes arbitrary code on deserialisation.
         """
-        return joblib.load(Path(path))
+        path = Path(path)
+        saved = read_versions(_versions_path(path))
+        check_versions(saved, f"FinalModel '{path}'")
+        model = joblib.load(path)
+        model.versions = saved
+        return model
 
     # ------------------------------------------------------------------
     # Private helpers
@@ -353,6 +370,11 @@ class FinalModel:
 # ---------------------------------------------------------------------------
 # Factory
 # ---------------------------------------------------------------------------
+
+
+def _versions_path(model_path: Path) -> Path:
+    """Where FinalModel.save records package versions: beside the pickle, as <name>.versions.json."""
+    return model_path.with_name(model_path.name + ".versions.json")
 
 
 def _build_conformal_calibration(result, classes=None, mean_ratio: float = 1.0) -> Optional[ConformalCalibration]:
@@ -963,6 +985,8 @@ class DeltaFinalModel:
                          for non-spatial runs.
         variogram:       Fitted VariogramResult for the delta residuals (diagnostic
                          only; imported lazily). None when unavailable.
+        versions:        Package versions that saved the model, set by load(); None for an
+                         unsaved model or a save made before versions were recorded.
 
     Examples:
         >>> positive_idx = np.where(y_all > 0)[0]
@@ -981,6 +1005,7 @@ class DeltaFinalModel:
     # predict_interval, giving per-sample thresholds. None for non-spatial runs.
     local_conformal: Optional[LocalConformalCalibration] = field(default=None)
     variogram: Optional[Any] = field(default=None)  # VariogramResult — imported lazily
+    versions: Optional[dict] = field(default=None, repr=False)
 
     def predict(self, X: "pd.DataFrame | np.ndarray") -> np.ndarray:
         """
@@ -1043,11 +1068,12 @@ class DeltaFinalModel:
     def save(self, path: "str | Path") -> None:
         """
         Persist to *path* (directory). Creates the directory if needed.
-        Saves clf.pkl, reg.pkl, conformal.pkl, local_conformal.pkl, variogram.pkl.
-        Reload with DeltaFinalModel.load(path).
+        Saves clf.pkl, reg.pkl, conformal.pkl, local_conformal.pkl, variogram.pkl and
+        versions.json. Reload with DeltaFinalModel.load(path).
         """
         path = Path(path)
         path.mkdir(parents=True, exist_ok=True)
+        write_versions(path / "versions.json")
         joblib.dump(self.clf, path / "clf.pkl")
         joblib.dump(self.reg, path / "reg.pkl")
         if self.conformal is not None:
@@ -1062,10 +1088,14 @@ class DeltaFinalModel:
         """
         Reload a DeltaFinalModel saved with :meth:`save`.
 
+        Warns, before unpickling, when it was saved with another h2ml or scikit-learn.
+
         WARNING: only load files from trusted sources — joblib uses pickle,
         which executes arbitrary code on deserialisation.
         """
         path = Path(path)
+        saved = read_versions(path / "versions.json")
+        check_versions(saved, f"DeltaFinalModel '{path}'")
         clf = joblib.load(path / "clf.pkl")
         reg = joblib.load(path / "reg.pkl")
         conformal_path = path / "conformal.pkl"
@@ -1074,7 +1104,14 @@ class DeltaFinalModel:
         local_conformal = joblib.load(lc_path) if lc_path.exists() else None
         vg_path = path / "variogram.pkl"
         variogram = joblib.load(vg_path) if vg_path.exists() else None
-        return cls(clf=clf, reg=reg, conformal=conformal, local_conformal=local_conformal, variogram=variogram)
+        return cls(
+            clf=clf,
+            reg=reg,
+            conformal=conformal,
+            local_conformal=local_conformal,
+            variogram=variogram,
+            versions=saved,
+        )
 
     def __repr__(self) -> str:
         return (
