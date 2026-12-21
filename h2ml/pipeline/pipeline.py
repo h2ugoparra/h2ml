@@ -1365,8 +1365,8 @@ class H2MLPipeline:
 
         # best_params are overrides on top of the winner's own estimator — trials,
         # the final CV (_build_fold_model) and build_final_model all apply them via
-        # clone(estimator).set_params(), so constructor args (e.g. probability=True
-        # for SVC, or a user's max_iter) are kept everywhere.
+        # clone(estimator).set_params(), so constructor args (e.g. the SVC's
+        # max_iter, or a user's own arguments) are kept everywhere.
         # fixed_params are re-applied last: every trial was evaluated with them
         # overriding sampled values (see _build_objective), so the final model must
         # match — otherwise a sampled class_weight=None from the search space would

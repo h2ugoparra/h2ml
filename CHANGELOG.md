@@ -6,6 +6,16 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- The SVC candidate is now `h2ml.core.calibrated_svc.CalibratedSVC` instead of
+  `SVC(probability=True)`, which scikit-learn 1.11 removes. It takes SVC's own parameters
+  (search spaces, `class_weight` and saved `best_params` are unchanged) and builds
+  scikit-learn's recommended `CalibratedClassifierCV(SVC(), ensemble=False)` when fitted.
+  `predict` is still the SVC's own decision. Probabilities are Platt-scaled on 5-fold CV as
+  before, so they barely move (mean difference about 0.004 on test data); multiclass
+  probabilities differ a little more, since they are now one-vs-rest. Fitting is slightly
+  slower. The model is still listed as `"SVC"` in results. Models saved by earlier versions
+  still hold an `SVC(probability=True)` and load as before on scikit-learn below 1.11.
+
 - Development: the lock moves to scikit-learn 1.10.0 and numpy 2.5.5, the versions a fresh
   install of 0.6.0 resolves, so CI tests what users get.
 

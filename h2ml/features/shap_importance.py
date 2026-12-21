@@ -40,6 +40,7 @@ from h2ml.core.feature_store import PipelineData
 _GENERIC_EXPLAINER_MODELS: dict[TaskType, set[str]] = {
     TaskType.CLASSIFICATION: {
         "SVC",
+        "CalibratedSVC",
         "LogisticRegression",
         "CalibratedClassifierCV",
         "AdaBoostClassifier",
@@ -71,8 +72,9 @@ def _is_linear_svm(model: Any) -> bool:
     """
     True for linear SVC/SVR without Platt scaling — explained exactly by LinearExplainer.
 
-    probability=True is excluded: Platt calibration wraps the decision function in a sigmoid,
-    so coef_/intercept_ no longer represent what predict_proba returns.
+    Calibrated SVCs are excluded: the registry's CalibratedSVC (a different class name) and a
+    user's SVC(probability=True) both wrap the decision function in a sigmoid, so
+    coef_/intercept_ no longer represent what predict_proba returns.
     """
     return (
         model.__class__.__name__ in _LINEAR_SVM_CLASSES
@@ -144,7 +146,7 @@ def _select_explainer(
         background = X_background if X_background is not None else X
 
         # Linear SVC/SVR: use exact LinearExplainer — avoids the model-agnostic path.
-        # probability=True stays on the model-agnostic path (see _is_linear_svm), which
+        # Calibrated SVCs stay on the model-agnostic path (see _is_linear_svm), which
         # explains the actual probability output instead.
         if _is_linear_svm(model):
             return shap.LinearExplainer(model, background)
