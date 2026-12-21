@@ -171,6 +171,11 @@ final.save("models/final.pkl")
 final = FinalModel.load("models/final.pkl")
 ```
 
+Saved models and results record the package versions that wrote them (`final.versions`,
+`result.versions` after loading; for a `FinalModel` in `models/final.pkl.versions.json`).
+Loading with a different h2ml or scikit-learn logs one warning before the model is
+unpickled, since fitted estimators may not load or behave the same across versions.
+
 `build_final_model()` also calibrates conformal prediction, so the model can report its uncertainty:
 
 ```python
