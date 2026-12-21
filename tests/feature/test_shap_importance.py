@@ -17,6 +17,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import KFold
 from sklearn.svm import SVC, SVR
 
+from h2ml.core.calibrated_svc import CalibratedSVC
 from h2ml.features.feature_store import PipelineData
 from h2ml.features.shap_importance import (
     _extract_shap_array,
@@ -198,13 +199,13 @@ class TestSelectExplainer:
         explainer = _select_explainer(svc, TaskType.CLASSIFICATION, clf_store.to_frame())
         assert isinstance(explainer, shap.LinearExplainer)
 
-    def test_svc_linear_with_probability_uses_generic_explainer(self, clf_store):
-        # kernel='linear', probability=True → Platt sigmoid wraps the decision
-        # function, so LinearExplainer would explain the wrong output space.
-        # Must fall through to KernelSHAP.
+    def test_calibrated_svc_linear_uses_generic_explainer(self, clf_store):
+        # Calibrated linear SVC (the registry's SVC) → its probabilities are a sigmoid of the
+        # decision function, so LinearExplainer would explain the wrong output space.
+        # Must fall through to the model-agnostic explainer.
         import shap
 
-        svc = SVC(kernel="linear", probability=True, random_state=42)
+        svc = CalibratedSVC(kernel="linear", random_state=42)
         svc.fit(clf_store.X, clf_store.y)
         explainer = _select_explainer(svc, TaskType.CLASSIFICATION, clf_store.to_frame())
         assert isinstance(explainer, shap.Explainer)
@@ -213,7 +214,7 @@ class TestSelectExplainer:
     def test_svc_rbf_uses_generic_explainer(self, clf_store):
         import shap
 
-        svc = SVC(kernel="rbf", probability=True, random_state=42)
+        svc = CalibratedSVC(kernel="rbf", random_state=42)
         svc.fit(clf_store.X, clf_store.y)
         explainer = _select_explainer(svc, TaskType.CLASSIFICATION, clf_store.to_frame())
         assert isinstance(explainer, shap.Explainer)
@@ -409,14 +410,14 @@ class TestSvcShapValues:
     """
     End-to-end tests for SHAP paths that involve SVC/SVR.
     These guard against regressions in explainer routing and
-    the probability=True / LinearExplainer mismatch.
+    the calibrated-probability / LinearExplainer mismatch.
     """
 
-    def test_svc_probability_true_oof_shape(self, clf_store):
-        # Registry default: SVC(probability=True, random_state=42)
+    def test_calibrated_svc_oof_shape(self, clf_store):
+        # Registry default: CalibratedSVC(random_state=42)
         # Must use KernelSHAP (not LinearExplainer) and complete without error.
         svc_step = make_classifier(
-            SVC(kernel="linear", probability=True, random_state=42),
+            CalibratedSVC(kernel="linear", random_state=42),
             requires_scaling=True,
         )
         shap_arr, importance = get_oof_shap_values(
@@ -429,9 +430,9 @@ class TestSvcShapValues:
         assert shap_arr.shape == (N, len(FEATURE_NAMES))
         assert set(importance.index) == set(FEATURE_NAMES)
 
-    def test_svc_probability_true_all_samples_covered(self, clf_store):
+    def test_calibrated_svc_all_samples_covered(self, clf_store):
         svc_step = make_classifier(
-            SVC(kernel="linear", probability=True, random_state=42),
+            CalibratedSVC(kernel="linear", random_state=42),
             requires_scaling=True,
         )
         shap_arr, _ = get_oof_shap_values(
@@ -444,7 +445,7 @@ class TestSvcShapValues:
         assert (np.abs(shap_arr).sum(axis=1) > 0).all()
 
     def test_svc_rbf_oof_shape(self, clf_store):
-        svc_step = make_classifier(SVC(kernel="rbf", probability=True, random_state=42), requires_scaling=True)
+        svc_step = make_classifier(CalibratedSVC(kernel="rbf", random_state=42), requires_scaling=True)
         shap_arr, _ = get_oof_shap_values(
             svc_step,
             clf_store,
@@ -485,7 +486,7 @@ def wide_reg_store() -> PipelineData:
 
 
 def _svc_rbf_step():
-    return make_classifier(SVC(kernel="rbf", probability=True, random_state=42), requires_scaling=True)
+    return make_classifier(CalibratedSVC(kernel="rbf", random_state=42), requires_scaling=True)
 
 
 class TestParallelModelAgnosticShap:
@@ -494,7 +495,7 @@ class TestParallelModelAgnosticShap:
     def test_chunked_matches_single_explainer_call(self, clf_store):
         # Exact path (<= 10 features) is deterministic: chunking must be bit-identical
         # to explaining all rows with one explainer call (the previous behaviour).
-        model = SVC(kernel="rbf", probability=True, random_state=42).fit(clf_store.X, clf_store.y)
+        model = CalibratedSVC(kernel="rbf", random_state=42).fit(clf_store.X, clf_store.y)
         X_frame = clf_store.to_frame()
         explainer = _select_explainer(model, TaskType.CLASSIFICATION, X_frame, max_background=20)
         expected = _extract_shap_array(explainer(X_frame, silent=True))
