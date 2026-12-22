@@ -27,8 +27,8 @@ import numpy as np
 import pytest
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression, Ridge
-from sklearn.svm import SVC
 
+from h2ml.core.calibrated_svc import CalibratedSVC
 from h2ml.core.spatial_config import SpatialCVConfig
 from h2ml.pipeline.base import TaskType
 from h2ml.pipeline.cv import CrossValidator, CVResult, FoldResult
@@ -70,7 +70,7 @@ def cv_3fold() -> CrossValidator:
 # Classifiers
 @pytest.fixture
 def svc_step():
-    return make_classifier(SVC(random_state=42, probability=True), requires_scaling=True)
+    return make_classifier(CalibratedSVC(random_state=42), requires_scaling=True)
 
 
 @pytest.fixture

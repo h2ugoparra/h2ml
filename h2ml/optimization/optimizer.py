@@ -359,7 +359,7 @@ def _build_objective(
             model = clone(base_estimator).set_params(**params)
         else:
             # Search spaces hold only sampled values, so start from the registry defaults
-            # (e.g. SVC's probability=True), as the pipeline's base estimator does.
+            # (e.g. SVC's max_iter), as the pipeline's base estimator does.
             model = entry.model_cls(**{**entry.default_kwargs, **params})
 
         fold_scores: list[float] = []

@@ -438,14 +438,14 @@ class TestBuildObjective:
 
     def test_without_base_estimator_trials_start_from_registry_defaults(self, clf_data):
         """run_study/optimize_all pass no estimator: the trial model must still get the
-        registry defaults the search space no longer repeats (SVC probability=True)."""
+        registry defaults the search space no longer repeats (SVC random_state and max_iter)."""
         from h2ml.utils.registry import CLASSIFIER_REGISTRY
 
         X, y = clf_data
         seen = []
 
         def score_fn(model, X_train, X_test, y_train, y_test):
-            seen.append((model.get_params()["probability"], model.get_params()["max_iter"]))
+            seen.append((model.get_params()["random_state"], model.get_params()["max_iter"]))
             return 0.5
 
         study = optuna.create_study(direction="maximize")
@@ -461,7 +461,7 @@ class TestBuildObjective:
             ),
             n_trials=1,
         )
-        assert seen and set(seen) == {(True, 1_000_000)}
+        assert seen and set(seen) == {(42, 1_000_000)}
 
     def test_requires_scaling_overrides_entry(self, clf_data):
         """requires_scaling=True scales folds even though the entry says False."""

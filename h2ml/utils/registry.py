@@ -36,8 +36,9 @@ from sklearn.ensemble import (
 from sklearn.linear_model import LogisticRegression, PoissonRegressor
 from sklearn.naive_bayes import GaussianNB
 from sklearn.neighbors import KNeighborsClassifier, KNeighborsRegressor
-from sklearn.svm import SVC, SVR
+from sklearn.svm import SVR
 
+from h2ml.core.calibrated_svc import CalibratedSVC
 from h2ml.core.param_spaces import classifiers as cp
 from h2ml.core.param_spaces import regressors as rp
 from h2ml.core.step import ModelWrapper
@@ -127,9 +128,11 @@ CLASSIFIER_REGISTRY: dict[str, ModelEntry] = {
         param_fn=cp.histgradientboosting_c_params,
         supports_class_weight=True,
     ),
+    # SVC(probability=True) is removed in scikit-learn 1.11; CalibratedSVC gives the same
+    # Platt-scaled probabilities and keeps SVC's parameter names (#131).
     "SVC": ModelEntry(
-        SVC,
-        default_kwargs={"random_state": 42, "probability": True, "max_iter": 1_000_000},
+        CalibratedSVC,
+        default_kwargs={"random_state": 42, "max_iter": 1_000_000},
         requires_scaling=True,
         param_fn=cp.svc_c_params,
         supports_class_weight=True,

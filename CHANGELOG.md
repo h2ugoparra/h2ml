@@ -2,6 +2,33 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.7.0] - 2026-12-22
+
+### Added
+
+- Saved models and results record the package versions that wrote them: h2ml, Python,
+  scikit-learn, numpy, polars, pandas, and the boosting libraries when installed. They are
+  in `metadata.json` for `PipelineResult`, `versions.json` for `DeltaFinalModel`, and
+  `<file>.versions.json` beside a `FinalModel` pickle, and loaded objects expose them as
+  `.versions`. Loading with a different h2ml or scikit-learn logs one warning, before
+  unpickling, so a failure that follows comes with its likely cause. Each mismatch warns
+  once per session. Saves from earlier versions have no record and load as before.
+
+### Changed
+
+- The SVC candidate is now `h2ml.core.calibrated_svc.CalibratedSVC` instead of
+  `SVC(probability=True)`, which scikit-learn 1.11 removes. It takes SVC's own parameters
+  (search spaces, `class_weight` and saved `best_params` are unchanged) and builds
+  scikit-learn's recommended `CalibratedClassifierCV(SVC(), ensemble=False)` when fitted.
+  `predict` is still the SVC's own decision. Probabilities are Platt-scaled on 5-fold CV as
+  before, so they barely move (mean difference about 0.004 on test data); multiclass
+  probabilities differ a little more, since they are now one-vs-rest. Fitting is slightly
+  slower. The model is still listed as `"SVC"` in results. Models saved by earlier versions
+  still hold an `SVC(probability=True)` and load as before on scikit-learn below 1.11.
+
+- Development: the lock moves to scikit-learn 1.10.0 and numpy 2.5.5, the versions a fresh
+  install of 0.6.0 resolves, so CI tests what users get.
+
 ## [0.6.0] - 2026-12-18
 
 ### Added
